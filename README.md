@@ -11,10 +11,6 @@ Self-hosted monitoring for Asterisk call centers (PJSIP). See live calls, ASR, A
 every call, and open its SIP trace when something went wrong. One program and one database file on your own
 server. Nothing is sent anywhere else.
 
-[![Watch the demo video](docs/screenshots/video.png)](https://github.com/curie314/Trunkline/blob/main/media/trunkline-demo.mp4)
-
-**[Watch the demo](https://github.com/curie314/Trunkline/blob/main/media/trunkline-demo.mp4)** (80 seconds, with voice and captions)
-
 ![Overview: active calls, ASR, ACD, NER and calls over time](docs/screenshots/overview.png)
 
 | | |
