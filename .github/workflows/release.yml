@@ -23,9 +23,11 @@ jobs:
           awk -v v="${GITHUB_REF_NAME#v}" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > notes.md
           test -s notes.md
           title="Trunkline ${GITHUB_REF_NAME#v}"
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release edit "$GITHUB_REF_NAME" --title "$title" --notes-file notes.md
-          else
+          # Notes that somebody wrote on GitHub stay as they are.
+          written=$(gh release view "$GITHUB_REF_NAME" --json body --jq .body 2>/dev/null) || written=missing
+          if [ "$written" = missing ]; then
             gh release create "$GITHUB_REF_NAME" --verify-tag --title "$title" --notes-file notes.md
+          elif [ -z "$written" ]; then
+            gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
           fi
           gh release upload "$GITHUB_REF_NAME" release/trunkline.tar.gz release/SHA256SUMS --clobber
