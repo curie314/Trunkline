@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, '1.*']
   pull_request:
 permissions:
   contents: read
@@ -17,6 +17,7 @@ jobs:
       - run: shellcheck install.sh build.sh scripts/*.sh
       - run: ./build.sh
       - run: docker build --tag trunkline . && docker run --rm trunkline version
+      - run: ./scripts/test-install.sh
       - run: test -z "$(gofmt -l main.go internal web)"
       - run: go test -race ./internal/api ./internal/engine ./internal/agent
       - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
