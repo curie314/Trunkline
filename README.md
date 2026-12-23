@@ -1,5 +1,10 @@
 # Trunkline
 
+
+https://github.com/user-attachments/assets/603ad06d-83e9-4c67-8512-2c98626f16c6
+
+
+
 [![CI](https://github.com/curie314/Trunkline/actions/workflows/ci.yml/badge.svg)](https://github.com/curie314/Trunkline/actions/workflows/ci.yml)
 
 Self-hosted monitoring for Asterisk call centers (PJSIP). See live calls, ASR, ACD and voice quality, search
