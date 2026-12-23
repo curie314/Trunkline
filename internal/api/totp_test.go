@@ -34,7 +34,9 @@ func TestPhoneCode(t *testing.T) {
 		t.Fatal(c, st)
 	}
 	key, _ := b32.DecodeString(st.Secret)
-	code := func(off int64) string { return totpCode(key, time.Now().Unix()/30+off) }
+	// Fixed codes, because the clock may reach the next 30 seconds while this runs.
+	step := time.Now().Unix() / 30
+	first, second := totpCode(key, step), totpCode(key, step+1)
 	if c := admin.do("POST", "/totp/enable", M{"code": "000000"}, nil); c != 400 {
 		t.Fatal(c)
 	}
@@ -43,7 +45,7 @@ func TestPhoneCode(t *testing.T) {
 		t.Fatal(c)
 	}
 	var on struct{ Recovery []string }
-	if c := admin.do("POST", "/totp/enable", M{"code": code(-1)}, &on); c != 200 || len(on.Recovery) != 8 {
+	if c := admin.do("POST", "/totp/enable", M{"code": first}, &on); c != 200 || len(on.Recovery) != 8 {
 		t.Fatal(c, on)
 	}
 	if old.do("GET", "/me", nil, nil) != 401 || admin.do("GET", "/me", nil, nil) != 200 {
@@ -62,14 +64,13 @@ func TestPhoneCode(t *testing.T) {
 	if c, _ := try("123"); c != 401 {
 		t.Error(c)
 	}
-	if c, _ := try(code(-1)); c != 401 {
+	if c, _ := try(first); c != 401 {
 		t.Error("a used code worked again")
 	}
-	now := code(0)
-	if c, _ := try(now[:3] + " " + now[3:]); c != 200 {
+	if c, _ := try(second[:3] + " " + second[3:]); c != 200 {
 		t.Error(c)
 	}
-	if c, _ := try(now); c != 401 {
+	if c, _ := try(second); c != 401 {
 		t.Error("a used code worked again")
 	}
 	if c, _ := try(on.Recovery[0]); c != 200 {
@@ -100,7 +101,7 @@ func TestPhoneCode(t *testing.T) {
 	nina, _ := login("nina", "watching-the-calls")
 	nina.do("POST", "/totp/start", M{"password": "watching-the-calls"}, &st)
 	key, _ = b32.DecodeString(st.Secret)
-	nina.do("POST", "/totp/enable", M{"code": code(0)}, nil)
+	nina.do("POST", "/totp/enable", M{"code": totpCode(key, time.Now().Unix()/30)}, nil)
 	if _, c := login("nina", "watching-the-calls"); c != 401 {
 		t.Error(c)
 	}
