@@ -25,12 +25,13 @@ type Check struct {
 	Out   io.Writer
 	Units string // folder with the systemd units
 	Conf  string // Trunkline's own settings
+	PBX   string // file that tells that FreePBX runs here
 	Run   func(name string, args ...string) (string, error)
 	bad   int
 }
 
 func NewCheck(out io.Writer) *Check {
-	return &Check{Out: out, Units: "/etc/systemd/system", Conf: "/etc/trunkline", Run: func(name string, args ...string) (string, error) {
+	return &Check{Out: out, Units: "/etc/systemd/system", Conf: "/etc/trunkline", PBX: "/etc/freepbx.conf", Run: func(name string, args ...string) (string, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		b, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
@@ -109,6 +110,15 @@ func (c *Check) env(file string) map[string]string {
 	return m
 }
 
+// again is the command that repairs hep.conf and the manager login on FreePBX,
+// where editing them by hand is easy to get wrong.
+const again = "sudo ./install.sh agent --freepbx yes"
+
+func (c *Check) freepbx() bool {
+	_, err := os.Stat(c.PBX)
+	return c.PBX != "" && err == nil
+}
+
 func (c *Check) active(unit string) bool {
 	if out, _ := c.Run("systemctl", "is-active", unit); strings.TrimSpace(out) != "active" {
 		c.fix("The service "+unit+" is not running.", "See why: sudo journalctl -u "+unit+" -n 30", "Start it: sudo systemctl restart "+unit)
@@ -169,11 +179,15 @@ func (c *Check) agent(args []string) {
 	}
 	c.manager()
 	switch addr := arg(args, "-ami"); {
+	case addr == "" && c.freepbx():
+		c.note("Queue figures are off. To turn them on: %s", again)
 	case addr == "":
 		c.note("Queue figures are off. To turn them on, follow step 4 under Servers, Connection steps.")
 	default:
 		q, err := queues(AMIConfig{Addr: addr, User: env["AMI_USER"], Secret: env["AMI_SECRET"]})
-		if err != nil {
+		if err != nil && c.freepbx() {
+			c.fix("Queues cannot be read: "+err.Error()+".", "Write the login again: "+again)
+		} else if err != nil {
 			c.fix("Queues cannot be read: "+err.Error()+".", "Compare the [trunkline] login in manager.conf with step 4 under Servers, Connection steps.",
 				"After a change: sudo asterisk -rx 'manager reload'")
 		} else {
@@ -193,7 +207,10 @@ func (c *Check) manager() {
 		return
 	}
 	host, port, err := net.SplitHostPort(m[1])
-	if ip := net.ParseIP(host); err == nil && ip != nil && !ip.IsLoopback() {
+	if ip := net.ParseIP(host); err == nil && ip != nil && !ip.IsLoopback() && c.freepbx() {
+		c.note("Asterisk's manager port %s accepts connections from other machines (%s), as FreePBX sets it up.", port, host)
+		c.note("Keep the port closed in your firewall.")
+	} else if err == nil && ip != nil && !ip.IsLoopback() {
 		c.note("Asterisk's manager port %s accepts connections from other machines (%s). If only this machine uses it,", port, host)
 		c.note("set  bindaddr = 127.0.0.1  in manager.conf, then: sudo asterisk -rx 'manager reload'")
 	}
@@ -236,8 +253,14 @@ func (c *Check) hep(args []string) {
 		listen = "127.0.0.1:9060"
 	}
 	hepOK := false
+	byHand := func(steps ...string) []string {
+		if c.freepbx() {
+			return []string{"Write it again: " + again}
+		}
+		return steps
+	}
 	if kv, _, err := readConf(filepath.Join(dir, "hep.conf")); err != nil {
-		c.fix(dir+"/hep.conf is missing.", "Create it as shown in step 2 under Servers, Connection steps.")
+		c.fix(dir+"/hep.conf is missing.", byHand("Create it as shown in step 2 under Servers, Connection steps.")...)
 	} else {
 		get := func(k string) (v string) {
 			for _, x := range kv {
@@ -253,8 +276,8 @@ func (c *Check) hep(args []string) {
 			off = true
 		}
 		if off || get("capture_address") != listen {
-			c.fix(dir+"/hep.conf does not send to the agent.", "It needs these two lines under [general]:", "enabled = yes", "capture_address = "+listen,
-				"Then: sudo asterisk -rx 'module reload res_hep.so'")
+			c.fix(dir+"/hep.conf does not send to the agent.", byHand("It needs these two lines under [general]:", "enabled = yes", "capture_address = "+listen,
+				"Then: sudo asterisk -rx 'module reload res_hep.so'")...)
 		} else {
 			hepOK = true
 			c.ok("hep.conf sends to the agent.")

@@ -1,0 +1,25 @@
+# The agent, for an Asterisk that runs in a container or on a machine with Docker.
+# Put its settings into agent.env (see docs/DOCKER.md), then:
+#   docker compose -f compose.agent.yaml --env-file agent.env up -d
+name: trunkline-agent
+services:
+  agent:
+    build: .
+    image: trunkline
+    pull_policy: build # made here, never fetched from a registry
+    restart: unless-stopped
+    command: agent
+    # Shares the network of Asterisk, so that Asterisk reaches it at 127.0.0.1 and nobody else can:
+    # "host" for an Asterisk on the machine itself, "container:NAME" for one in a container.
+    network_mode: ${ASTERISK_NETWORK:-host}
+    environment:
+      TRUNKLINE_SERVER: ${TRUNKLINE_SERVER:?put it into agent.env}
+      TRUNKLINE_KEY: ${TRUNKLINE_KEY:?put it into agent.env}
+      TRUNKLINE_PIN: ${TRUNKLINE_PIN:-}
+      AMI_USER: ${AMI_USER:-}
+      AMI_SECRET: ${AMI_SECRET:-}
+    # Monitoring must never compete with calls.
+    cpu_shares: 256
+    mem_limit: 256m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

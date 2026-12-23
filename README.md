@@ -7,7 +7,7 @@ https://github.com/user-attachments/assets/603ad06d-83e9-4c67-8512-2c98626f16c6
 
 [![CI](https://github.com/curie314/Trunkline/actions/workflows/ci.yml/badge.svg)](https://github.com/curie314/Trunkline/actions/workflows/ci.yml)
 
-Self-hosted monitoring for Asterisk call centers (PJSIP). See live calls, ASR, ACD and voice quality, search
+Self-hosted monitoring for Asterisk and FreePBX call centers (PJSIP). See live calls, ASR, ACD and voice quality, search
 every call, and open its SIP trace when something went wrong. One program and one database file on your own
 server. Nothing is sent anywhere else.
 
@@ -51,17 +51,24 @@ separate machine, which is better for busy systems.
 
     sudo ./install.sh server
 
-It prints the first password. It answers **only on this machine**, so nothing is open to the internet. To
-open it from your own computer, use the `ssh -L` command it prints.
+It asks from where you want to open the page, then prints its address and the first password:
 
-If your Asterisk runs on another machine, or colleagues need to reach it, choose the address it may answer
-on, preferably one on a private network:
+- **From my own network:** open `https://` and the machine's address from any computer on that network.
+- **From anywhere on the internet:** offered if the machine has a public address itself. It suggests a phone
+  code for everyone, and prints the firewall rule that lets in only the addresses you use.
+- **Only on this machine:** the most closed. From elsewhere it needs an `ssh -L` command that stays open.
 
-    sudo ./install.sh server --listen 192.168.1.20
+Run `sudo ./install.sh server --listen ADDRESS` to change it later: one of the machine's addresses,
+`0.0.0.0` for all of them, or `127.0.0.1` for this machine only. In a script, where nobody can answer, it
+stays closed until you give `--listen`. At a cloud provider that maps a public address to the machine, the
+provider's firewall decides who gets in, also with the first choice.
 
-Let only your Asterisk servers and its users through your firewall. It encrypts with a certificate it makes
+It encrypts with a certificate it makes
 itself. To use your own: `--cert fullchain.pem --cert-key key.pem` (the user `trunkline` must be able to
 read both).
+
+With Docker instead of systemd: `sudo ./install.sh docker` asks the same question. See
+[docs/DOCKER.md](docs/DOCKER.md).
 
 **2. Each Asterisk server**
 
@@ -72,6 +79,9 @@ Go to **Servers, Add a server**. It shows the exact steps with your key filled i
 3. Load `res_hep`, `res_hep_pjsip` and `res_hep_rtcp`. No restart, and running calls are not affected.
 4. For queue figures, add a read-only login to `manager.conf`.
 5. Run `sudo ./install.sh check`.
+
+**FreePBX:** choose FreePBX as the platform. Then one command does all of these steps. See
+[docs/FREEPBX.md](docs/FREEPBX.md).
 
 **The check** changes nothing. It looks for what usually goes wrong: a service that stopped, a refused key,
 `hep.conf` pointing elsewhere, modules that are not loaded or that `modules.conf` skips after the next
@@ -200,6 +210,7 @@ measured and will use a larger share of a core.
 - No LDAP or single sign-on.
 - Tested on Asterisk 20.6 and 22.11 with PJSIP: over UDP on both, over TCP and TLS on 22.11. Other versions
   that have the `res_hep` modules should work but were not tried.
+- FreePBX was tested as version 17.0.21 on Asterisk 22.12, in a container. See [docs/FREEPBX.md](docs/FREEPBX.md).
 - WebRTC phones (SIP over WebSocket) were not tested.
 
 ## Build from source

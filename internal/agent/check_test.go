@@ -11,9 +11,10 @@ import (
 func TestCheckFindsSkippedModules(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, s string) { os.WriteFile(filepath.Join(dir, name), []byte(s), 0o600) }
+	pbx := ""
 	run := func(loaded string) string {
 		var out bytes.Buffer
-		c := &Check{Out: &out, Units: dir, Conf: dir, Run: func(name string, args ...string) (string, error) {
+		c := &Check{Out: &out, Units: dir, Conf: dir, PBX: pbx, Run: func(name string, args ...string) (string, error) {
 			switch a := strings.Join(args, " "); {
 			case name == "systemctl":
 				return "active\n", nil
@@ -45,6 +46,11 @@ func TestCheckFindsSkippedModules(t *testing.T) {
 		t.Error(s)
 	}
 	write("hep.conf", "[general]\nenabled = no\n")
+	pbx = filepath.Join(dir, "hep.conf") // any file that exists: FreePBX is here
+	if s := run(all); !strings.Contains(s, "hep.conf does not send") || !strings.Contains(s, again) || strings.Contains(s, "capture_address") {
+		t.Error(s)
+	}
+	pbx = ""
 	if s := run(strings.Replace(all, "0  Running", "0  Not Running", 1)); !strings.Contains(s, "hep.conf does not send") || !strings.Contains(s, "not loaded: res_hep_pjsip.") {
 		t.Error(s)
 	}

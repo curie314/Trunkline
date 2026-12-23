@@ -31,6 +31,7 @@ type Server struct {
 	Pin         string // fingerprint of a self-signed certificate, for agents
 	RequireTOTP bool   // every user must set up a phone code
 	LocalOnly   bool   // listens on this machine only
+	Docker      bool   // started by compose.yaml, so it is set up through .env
 	logins      throttle
 	recent      cache
 	imports     chan struct{}
@@ -144,7 +145,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /api/ingest/metrics", wrap(s.ingestMetrics))
 	m.HandleFunc("POST /api/ingest/hep", wrap(s.ingestHEP))
 	m.HandleFunc("GET /api/me", s.auth(func(w http.ResponseWriter, r *http.Request, u *User) error {
-		return reply(w, map[string]any{"user": u, "demo": s.Demo, "hep_port": s.HEPPort, "pin": s.pinFor(r), "local_only": s.LocalOnly, "must_enroll": s.RequireTOTP && !u.TOTP, "version": s.Version})
+		return reply(w, map[string]any{"user": u, "demo": s.Demo, "hep_port": s.HEPPort, "pin": s.pinFor(r), "local_only": s.LocalOnly, "docker": s.Docker, "must_enroll": s.RequireTOTP && !u.TOTP, "version": s.Version})
 	}))
 	m.HandleFunc("POST /api/password", s.auth(s.changePassword))
 	m.HandleFunc("POST /api/totp/start", s.auth(s.totpStart))

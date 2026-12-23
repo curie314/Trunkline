@@ -1,0 +1,22 @@
+# The monitoring server. Start it with: docker compose up -d
+# Settings go into a file called .env next to this one; see docs/DOCKER.md.
+name: trunkline
+services:
+  trunkline:
+    build: .
+    image: trunkline
+    pull_policy: build # made here, never fetched from a registry
+    restart: unless-stopped
+    command: server -http :8443 -self-signed -db /data/trunkline.db ${TRUNKLINE_OPTIONS:-}
+    ports:
+      # Only this machine can reach it, unless TRUNKLINE_LISTEN says otherwise.
+      # Docker opens a published port past ufw and most other firewall rules.
+      - "${TRUNKLINE_LISTEN:-127.0.0.1}:${TRUNKLINE_PORT:-8443}:8443"
+    environment:
+      TRUNKLINE_PUBLISHED: ${TRUNKLINE_LISTEN:-127.0.0.1}
+    volumes:
+      - data:/data
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  data:

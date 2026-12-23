@@ -16,6 +16,7 @@ jobs:
         with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
       - run: shellcheck install.sh build.sh scripts/*.sh
       - run: ./build.sh
+      - run: docker build --tag trunkline . && docker run --rm trunkline version
       - run: test -z "$(gofmt -l main.go internal web)"
       - run: go test -race ./internal/api ./internal/engine ./internal/agent
       - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...

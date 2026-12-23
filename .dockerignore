@@ -1,0 +1,12 @@
+.git
+.github
+data
+docs
+release
+web/node_modules
+web/dist
+web/dist-demo
+.env
+agent.env
+*.db
+*.pcap

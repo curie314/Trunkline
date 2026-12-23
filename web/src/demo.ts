@@ -30,7 +30,7 @@ export async function demoApi(url: string, method: string): Promise<unknown> {
   if (method !== 'GET') throw new Error('This is a demo, so nothing can be changed.')
   const [path, search = ''] = url.split('?')
   const q = new URLSearchParams(search)
-  if (path === '/me') return { user: { id: 1, username: 'Sample admin', role: 'admin', customer_id: null, customer: '', traces: true, totp: false }, demo: true, hep_port: '', pin: '', local_only: false, must_enroll: false, version: '' }
+  if (path === '/me') return { user: { id: 1, username: 'Sample admin', role: 'admin', customer_id: null, customer: '', traces: true, totp: false }, demo: true, hep_port: '', pin: '', local_only: false, docker: false, must_enroll: false, version: '' }
   const base = await file<Base>('base.json')
   const now = Date.now()
   const at = base.T + ((now - opened) % REPLAY) // where the replay stands

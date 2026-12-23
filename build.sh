@@ -11,7 +11,8 @@ for arch in amd64 arm64; do
 done
 rm -rf release
 mkdir -p release/trunkline
-cp -R bin docs install.sh README.md TEST-QUEUE.md CHANGELOG.md SECURITY.md LICENSE release/trunkline/
+cp -R bin docs install.sh compose.yaml compose.agent.yaml README.md TEST-QUEUE.md CHANGELOG.md SECURITY.md LICENSE release/trunkline/
+cp docker/Dockerfile release/trunkline/Dockerfile
 ./scripts/third-party.sh > release/trunkline/THIRD-PARTY-LICENSES.txt
 tar -C release -czf release/trunkline.tar.gz --owner=0 --group=0 trunkline
 (cd release && sha256sum trunkline.tar.gz > SHA256SUMS)

@@ -22,7 +22,7 @@ func conflict(err error, msg string) error {
 	return err
 }
 
-var platforms = map[string]bool{"asterisk": true, "freeswitch": true, "kamailio": true, "opensips": true, "other": true}
+var platforms = map[string]bool{"asterisk": true, "freepbx": true, "freeswitch": true, "kamailio": true, "opensips": true, "other": true}
 
 func (s *Server) saveNode(w http.ResponseWriter, r *http.Request, u *User) error {
 	var in struct {

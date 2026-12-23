@@ -6,3 +6,5 @@ release
 data
 *.db
 *.pcap
+.env
+agent.env

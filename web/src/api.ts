@@ -40,7 +40,7 @@ export interface AlertEvent { id: number; rule_id: number; node_id: number; open
 export interface User { id: number; username: string; role: 'admin' | 'viewer'; customer_id: number | null; customer: string; traces: boolean; totp: boolean }
 export interface Activity { id: number; ts: number; user: string; ip: string; action: string; detail: string }
 export interface Customer { id: number; name: string; servers: number; users: number }
-export interface Me { user: User; demo: boolean; hep_port: string; pin: string; local_only: boolean; must_enroll: boolean; version: string }
+export interface Me { user: User; demo: boolean; hep_port: string; pin: string; local_only: boolean; docker: boolean; must_enroll: boolean; version: string }
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public needCode = false) { super(message) }

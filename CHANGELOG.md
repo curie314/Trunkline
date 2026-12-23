@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.0 (not released yet)
+
+- The installer asks from where you want to open Trunkline: your own network, the internet, or only this
+  machine. No SSH command has to stay open any more. An upgrade keeps the address you have
+- `--phone-code yes` for `install.sh server` and `docker` makes everyone sign in with an authenticator app
+- FreePBX: `install.sh agent --freepbx yes` sets up FreePBX in one step, `remove agent` takes it out again,
+  and `check` gives the right advice for FreePBX. Tested with FreePBX 17.0.21 on Asterisk 22.12
+- Docker: `install.sh docker` or `compose.yaml` for the server, `compose.agent.yaml` for the agent
+- A server that listens on one address of the network also answers on 127.0.0.1, for an agent beside it
+
 ## 1.0.0
 
 First public release.

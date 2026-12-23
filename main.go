@@ -118,7 +118,7 @@ func server(ctx context.Context, args []string) error {
 		return fmt.Errorf("creating the first admin: %w", err)
 	}
 	if pw != "" && os.Getenv("TRUNKLINE_ADMIN_PASSWORD") == "" {
-		fmt.Printf("\n  First start. Sign in as  admin  with password  %s\n  Change it under Account.\n\n", pw)
+		fmt.Printf("\n  First start. Sign in as  admin  with password  %s\n  Change it under Settings.\n\n", pw)
 	}
 	eng, err := engine.New(db, *maxCall)
 	if err != nil {
@@ -143,7 +143,13 @@ func server(ctx context.Context, args []string) error {
 	}
 	dist, _ := fs.Sub(web.Dist, "dist")
 	_, hepPort, _ := net.SplitHostPort(*hepAddr)
-	s := &api.Server{DB: db, Engine: eng, Web: dist, TrustProxy: *proxy, Demo: *isDemo, HEPPort: hepPort, Pin: pin, Version: version, RequireTOTP: *require, LocalOnly: loopback(*addr)}
+	// In a container the program listens on every address inside it. What counts
+	// is where Docker publishes the port, which compose.yaml passes on.
+	reach, docker := os.LookupEnv("TRUNKLINE_PUBLISHED")
+	if reach = net.JoinHostPort(strings.Trim(reach, "[]"), "0"); !docker {
+		reach = *addr
+	}
+	s := &api.Server{DB: db, Engine: eng, Web: dist, TrustProxy: *proxy, Demo: *isDemo, HEPPort: hepPort, Pin: pin, Version: version, RequireTOTP: *require, LocalOnly: loopback(reach), Docker: docker}
 	srv := &http.Server{Addr: *addr, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 
 	done := make(chan struct{})
@@ -199,6 +205,18 @@ func server(ctx context.Context, args []string) error {
 		defer cancel()
 		srv.Shutdown(c)
 	}()
+	// With an address of its own on the network, it still answers on this
+	// machine, so that an agent here keeps working when that address changes.
+	if h, port, _ := net.SplitHostPort(*addr); net.ParseIP(h) != nil && !net.ParseIP(h).IsUnspecified() && !loopback(*addr) {
+		l, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", port))
+		if err != nil {
+			slog.Warn("cannot answer on 127.0.0.1 as well", "err", err)
+		} else if *cert != "" {
+			go srv.ServeTLS(l, *cert, *key)
+		} else {
+			go srv.Serve(l)
+		}
+	}
 	slog.Info("listening", "web", *addr, "hep", *hepAddr)
 	if *cert != "" {
 		err = srv.ListenAndServeTLS(*cert, *key)
@@ -228,10 +246,13 @@ func runAgent(ctx context.Context, args []string) error {
 	listen := f.String("hep-listen", "127.0.0.1:9060", "where Asterisk's HEP export arrives (see hep.conf); empty to turn off")
 	ports := f.String("sniff", "", "capture SIP from the network on these ports instead, separated by commas; needs root")
 	ami := f.String("ami", "", "Asterisk manager address, such as 127.0.0.1:5038, for queue figures")
-	pin := f.String("pin", "", "fingerprint of the server's self-signed certificate")
+	pin := f.String("pin", os.Getenv("TRUNKLINE_PIN"), "fingerprint of the server's self-signed certificate")
 	f.Parse(args)
 	c := agent.Config{Server: *srv, Pin: *pin, Listen: *listen, Key: os.Getenv("TRUNKLINE_KEY"),
 		AMI: agent.AMIConfig{Addr: *ami, User: os.Getenv("AMI_USER"), Secret: os.Getenv("AMI_SECRET")}}
+	if c.AMI.Addr == "" && c.AMI.User != "" {
+		c.AMI.Addr = "127.0.0.1:5038"
+	}
 	if *srv == "" || c.Key == "" {
 		return errors.New("set -server and the TRUNKLINE_KEY environment variable")
 	}
