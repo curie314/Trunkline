@@ -1,0 +1,24 @@
+name: Bug report
+description: Something does not work as described
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public.** Remove phone numbers, IP addresses, names, keys and passwords before you post logs, SIP messages or pcap files.
+        For a security problem, do not open an issue; see SECURITY.md.
+  - type: textarea
+    id: what
+    attributes: { label: What happened, and what did you expect? }
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes: { label: How can we see it ourselves? }
+  - type: textarea
+    id: check
+    attributes:
+      label: Output of `sudo ./install.sh check`
+      render: text
+  - type: input
+    id: versions
+    attributes: { label: Versions, placeholder: 'trunkline version, Asterisk version, Linux distribution' }
+    validations: { required: true }

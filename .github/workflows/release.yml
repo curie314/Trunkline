@@ -1,0 +1,31 @@
+# A new tag such as v1.0.0 tests, builds and publishes a release. The tag can come from git, or from
+# "Draft a new release" on GitHub; then the files are added to that release a few minutes later.
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod, cache: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - run: VERSION="${GITHUB_REF_NAME#v}" ./build.sh
+      - name: Publish
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          # The notes are this version's part of the changelog.
+          awk -v v="${GITHUB_REF_NAME#v}" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > notes.md
+          test -s notes.md
+          title="Trunkline ${GITHUB_REF_NAME#v}"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --title "$title" --notes-file notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "$title" --notes-file notes.md
+          fi
+          gh release upload "$GITHUB_REF_NAME" release/trunkline.tar.gz release/SHA256SUMS --clobber

@@ -1,0 +1,8 @@
+web/node_modules
+web/dist
+web/dist-demo
+bin
+release
+data
+*.db
+*.pcap

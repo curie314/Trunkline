@@ -1,0 +1,10 @@
+name: Suggestion
+description: Something that would help you run your call center
+body:
+  - type: textarea
+    id: need
+    attributes: { label: What are you trying to find out or do?, description: 'The need, before the solution.' }
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes: { label: How could Trunkline help? }
