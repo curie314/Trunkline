@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.0 (not released yet)
+## 1.1.0
 
 - The installer asks from where you want to open Trunkline: your own network, the internet, or only this
   machine. No SSH command has to stay open any more. An upgrade keeps the address you have
