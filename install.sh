@@ -207,7 +207,11 @@ UNIT
   fi
   ;;
 agent)
-  server=${server:-$(old trunkline-agent -server)} pin=${pin:-$(old trunkline-agent -pin)} sniff=${sniff:-$(old trunkline-agent -sniff)}
+  # The fingerprint belongs to one address. A new address or a full new command
+  # comes with its own, or with none when a proxy there has its own certificate.
+  oldserver=$(old trunkline-agent -server)
+  if [ -z "$pin$key" ] && [ "${server:-$oldserver}" = "$oldserver" ]; then pin=$(old trunkline-agent -pin); fi
+  server=${server:-$oldserver} sniff=${sniff:-$(old trunkline-agent -sniff)}
   key=${key:-$(oldkey TRUNKLINE_KEY)} ami_user=${ami_user:-$(oldkey AMI_USER)} ami_secret=${ami_secret:-$(oldkey AMI_SECRET)}
   [ -n "$server" ] && [ -n "$key" ] || fail "--server and --key are needed; copy the command from Servers, Connection steps"
   [ -z "$ami_user$ami_secret" ] || { [ -n "$ami_user" ] && [ -n "$ami_secret" ]; } || fail "--ami-user and --ami-secret go together"

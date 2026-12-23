@@ -146,6 +146,27 @@ that last two minutes each. Longer calls add more, because voice quality is repo
 - **Logs:** `journalctl -u trunkline` or `-u trunkline-agent`.
 - **Remove:** `sudo ./install.sh remove server` or `agent`. Data stays until you delete it.
 
+## Load test
+
+See what your own machine can take. Asterisk calls a test phone inside this program, a few calls at first and
+then more, with real audio in both directions:
+
+    sudo trunkline loadtest -max 50
+
+It shows CPU and memory of Asterisk and Trunkline at every step, and compares the calls made with the calls
+recorded. It needs no password and changes no settings. The test phone listens on `127.0.0.1` only, so no call
+leaves the machine.
+
+- **Ctrl+C** hangs up everything and stops. If the test is killed, Asterisk ends its calls after 90 seconds.
+- It stops by itself above 70% CPU, below 1000 MB of free memory, or above 80 degrees. Change the first two
+  with `-max-cpu` and `-min-memory`.
+- `-watch https://www.example.com` also stops when a website on the same machine becomes slow or fails.
+- It does not start while other calls are in progress.
+
+The calls go through your first PJSIP endpoint; choose another with `-endpoint`. That phone shows as in use
+meanwhile. The calls are named `loadtest-...`, appear in Call search and in Asterisk's own call records, and
+**count in ASR, ACD and the other figures**. An endpoint that only allows encrypted audio cannot be used.
+
 ## Measured load
 
 Two Asterisk 20 systems called each other with real G.711 audio through the monitored one, 60 to 180 seconds
@@ -189,6 +210,7 @@ Needs Go 1.27+ and Node 22+.
 | `internal/api` | accounts, web API, alerts |
 | `internal/agent` | runs on the Asterisk server |
 | `internal/demo` | sample traffic |
+| `internal/loadtest` | test calls and what they cost |
 | `web` | interface (React, TypeScript) |
 
 ## Help and contributing

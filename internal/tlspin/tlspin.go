@@ -88,7 +88,7 @@ func Transport(pin string) http.RoundTripper {
 		InsecureSkipVerify: true,
 		VerifyConnection: func(cs tls.ConnectionState) error {
 			if len(cs.PeerCertificates) == 0 || subtle.ConstantTimeCompare([]byte(fingerprint(cs.PeerCertificates[0].Raw)), want) != 1 {
-				return errors.New("the server's certificate does not match the expected fingerprint")
+				return errors.New("the server's certificate does not match the expected fingerprint (-pin); for a server behind a proxy with its own certificate, leave the fingerprint out")
 			}
 			return nil
 		},

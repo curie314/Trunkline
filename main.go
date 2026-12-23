@@ -23,6 +23,7 @@ import (
 	"trunkline/internal/api"
 	"trunkline/internal/demo"
 	"trunkline/internal/engine"
+	"trunkline/internal/loadtest"
 	"trunkline/internal/store"
 	"trunkline/internal/tlspin"
 	"trunkline/web"
@@ -37,6 +38,7 @@ const usage = `Trunkline monitors call center telephony servers.
   trunkline agent       run on a telephony server: forwards SIP, reports load and queues
   trunkline check       look for setup problems on this machine; run it with sudo
   trunkline password    set a user's password (reads TRUNKLINE_PASSWORD), or turn off a lost phone code
+  trunkline loadtest    let Asterisk make test calls to this machine only, step by step
   trunkline version     print the version
 
 Add -h to a command for its options.
@@ -59,6 +61,8 @@ func main() {
 		if agent.NewCheck(os.Stdout).All() > 0 {
 			os.Exit(1)
 		}
+	case "loadtest":
+		err = runLoadTest(ctx, os.Args[2:])
 	case "version", "-version", "--version":
 		fmt.Println("trunkline", version)
 	case "can-listen": // used by install.sh
@@ -293,4 +297,24 @@ func password(args []string) error {
 	}
 	fmt.Println("Password changed.")
 	return api.Record(db, *user, "this machine", "Password set from the command line", "")
+}
+
+func runLoadTest(ctx context.Context, args []string) error {
+	c := loadtest.Config{Out: os.Stdout, Run: loadtest.Console}
+	f := flag.NewFlagSet("loadtest", flag.ExitOnError)
+	f.IntVar(&c.Max, "max", 20, "calls at once in the last step, up to 500")
+	f.DurationVar(&c.Step, "step", time.Minute, "how long each step lasts")
+	f.StringVar(&c.Watch, "watch", "", "a web page on this machine that has to stay fast, such as https://example.com")
+	f.Float64Var(&c.MaxCPU, "max-cpu", 70, "stop when the whole machine is busier than this, in percent")
+	f.Float64Var(&c.MinFree, "min-memory", 1000, "stop when less memory than this is free, in MB")
+	f.StringVar(&c.Endpoint, "endpoint", "", "the PJSIP endpoint to call through; it is not changed (default: the first one)")
+	f.StringVar(&c.DB, "db", "/var/lib/trunkline/trunkline.db", "Trunkline's database, only read, to compare the calls")
+	f.StringVar(&c.Spool, "spool", "/var/spool/asterisk", "Asterisk's spool folder")
+	f.BoolVar(&c.Busy, "during-calls", false, "run although other calls are in progress")
+	f.Parse(args)
+	// A closed terminal or a pipe that ends must hang up the calls too.
+	signal.Ignore(syscall.SIGPIPE)
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGHUP)
+	defer stop()
+	return loadtest.Run(ctx, c)
 }

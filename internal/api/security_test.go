@@ -177,3 +177,16 @@ func TestPasswords(t *testing.T) {
 		}
 	}
 }
+
+// Behind a proxy an agent sees the proxy's certificate, not ours.
+func TestFingerprintBehindProxy(t *testing.T) {
+	s := &Server{Pin: "abc"}
+	r := httptest.NewRequest("GET", "/api/me", nil)
+	if s.pinFor(r) != "abc" {
+		t.Error("direct")
+	}
+	r.Header.Set("X-Forwarded-For", "203.0.113.10")
+	if s.pinFor(r) != "" {
+		t.Error("through a proxy")
+	}
+}

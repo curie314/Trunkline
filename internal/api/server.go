@@ -101,6 +101,18 @@ func (s *Server) auth(h userHandler) http.HandlerFunc {
 	})
 }
 
+// pinFor returns the fingerprint for the agent command. An agent that takes
+// the same way as this request through a proxy sees the proxy's certificate,
+// so the fingerprint of our own would make it refuse the connection.
+func (s *Server) pinFor(r *http.Request) string {
+	for _, h := range []string{"X-Forwarded-For", "X-Forwarded-Proto", "X-Forwarded-Host", "Forwarded", "X-Real-Ip", "Via"} {
+		if r.Header.Get(h) != "" {
+			return ""
+		}
+	}
+	return s.Pin
+}
+
 // enrolling lists what works before a required phone code is set up.
 var enrolling = map[string]bool{"/api/me": true, "/api/password": true, "/api/totp/start": true, "/api/totp/enable": true}
 
@@ -132,7 +144,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /api/ingest/metrics", wrap(s.ingestMetrics))
 	m.HandleFunc("POST /api/ingest/hep", wrap(s.ingestHEP))
 	m.HandleFunc("GET /api/me", s.auth(func(w http.ResponseWriter, r *http.Request, u *User) error {
-		return reply(w, map[string]any{"user": u, "demo": s.Demo, "hep_port": s.HEPPort, "pin": s.Pin, "local_only": s.LocalOnly, "must_enroll": s.RequireTOTP && !u.TOTP, "version": s.Version})
+		return reply(w, map[string]any{"user": u, "demo": s.Demo, "hep_port": s.HEPPort, "pin": s.pinFor(r), "local_only": s.LocalOnly, "must_enroll": s.RequireTOTP && !u.TOTP, "version": s.Version})
 	}))
 	m.HandleFunc("POST /api/password", s.auth(s.changePassword))
 	m.HandleFunc("POST /api/totp/start", s.auth(s.totpStart))
