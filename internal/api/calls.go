@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -33,7 +34,7 @@ func (s *Server) filter(r *http.Request, u *User) (string, []any, error) {
 	if !u.Traces && (q.Get("number") != "" || q.Get("caller") != "" || q.Get("callee") != "") {
 		return "", nil, errTraces // a search would reveal the hidden digits
 	}
-	w, a := store.In("node_id", ids), []any{}
+	w, a := store.In("node_id", ids)+once(r), []any{}
 	and := func(c string, v ...any) { w += " AND " + c; a = append(a, v...) }
 	like := func(col string) string { return col + ` LIKE ? ESCAPE '\'` }
 
@@ -137,6 +138,11 @@ func (s *Server) calls(w http.ResponseWriter, r *http.Request, u *User) error {
 	if err != nil {
 		return err
 	}
+	if once(r) != "" {
+		if err := s.also(out); err != nil {
+			return err
+		}
+	}
 	if !u.Traces {
 		for i := range out {
 			out[i].hide()
@@ -183,7 +189,7 @@ func (s *Server) named(list []engine.Call) ([]liveCall, error) {
 	}
 	out := make([]liveCall, len(list))
 	for i, c := range list {
-		out[i] = liveCall{c, names[peerKey{c.NodeID, c.PeerIP}]}
+		out[i] = liveCall{Call: c, Peer: names[peerKey{c.NodeID, c.PeerIP}]}
 	}
 	return out, nil
 }
@@ -266,7 +272,8 @@ func (s *Server) findCall(r *http.Request, u *User) (*engine.Call, error) {
 }
 
 // related finds the other legs of a call: by the header some platforms add,
-// or else by a matching number on the opposite side at the same moment.
+// or else by a matching number on the opposite side at the same moment. A PBX
+// often adds or removes a prefix, so the end of a long number is enough.
 func (s *Server) related(c *engine.Call) ([]engine.Call, bool, error) {
 	l, err := store.All(s.DB, engine.ScanCall, `SELECT `+engine.CallCols+` FROM calls WHERE id<>? AND id IN (
 		SELECT id FROM calls WHERE node_id=? AND related_id=?
@@ -287,9 +294,9 @@ func (s *Server) related(c *engine.Call) ([]engine.Call, bool, error) {
 	}
 	// The times must overlap too: the first leg is still open when the second starts.
 	l, err = store.All(s.DB, engine.ScanCall, `SELECT `+engine.CallCols+` FROM calls WHERE node_id=? AND direction=? AND start BETWEEN ? AND ?
-		AND ((to_user<>'' AND to_user=?) OR (from_user NOT IN ('','anonymous') AND from_user=?)) AND (end=0 OR end>=?) AND (?=0 OR start<=?)
+		AND ((to_user<>'' AND to_user=?) OR (LENGTH(to_user)>=7 AND LENGTH(?)>=7 AND (substr(to_user,-LENGTH(?))=? OR substr(?,-LENGTH(to_user))=to_user)) OR (from_user NOT IN ('','anonymous') AND from_user=?)) AND (end=0 OR end>=?) AND (?=0 OR start<=?)
 		ORDER BY (to_user=? AND from_user=?) DESC, ABS(start-?) LIMIT ?`,
-		c.NodeID, opposite, c.Start-before, c.Start+after, c.ToUser, c.FromUser, c.Start, c.End, c.End, c.ToUser, c.FromUser, c.Start, limit)
+		c.NodeID, opposite, c.Start-before, c.Start+after, c.ToUser, c.ToUser, c.ToUser, c.ToUser, c.ToUser, c.FromUser, c.Start, c.End, c.End, c.ToUser, c.FromUser, c.Start, limit)
 	return l, false, err
 }
 
@@ -300,7 +307,12 @@ func (s *Server) messages(node int64, callIDs []string) ([]engine.Message, error
 	for _, id := range callIDs {
 		args = append(args, id)
 	}
+	name := ""
+	if n := s.Engine.Nodes()[node]; n != nil {
+		name = n.Name
+	}
 	return store.All(s.DB, func(rs *sql.Rows, m *engine.Message) error {
+		m.On = []string{name}
 		return rs.Scan(&m.ID, &m.CallID, &m.TS, &m.Src, &m.Dst, &m.Proto, &m.Raw)
 	}, `SELECT id, call_id, ts, src, dst, proto, raw FROM messages WHERE node_id=? AND call_id IN (?`+strings.Repeat(",?", len(callIDs)-1)+`)
 		ORDER BY id LIMIT 2000`, args...)
@@ -314,47 +326,64 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request, u *User) error {
 	if err := s.recordOnce(r, u.Username, "Viewed call trace", about(c, s.Engine.Nodes()[c.NodeID].Name)); err != nil {
 		return err
 	}
-	rel, certain, err := s.related(c)
+	p, err := s.path(c)
 	if err != nil {
 		return err
 	}
-	ids := []string{c.CallID}
-	for _, x := range rel {
-		ids = append(ids, x.CallID)
-	}
-	msgs, err := s.messages(c.NodeID, ids)
+	msgs, err := s.trace(p, true)
 	if err != nil {
 		return err
 	}
 	engine.Annotate(msgs)
-	quality, err := store.All(s.DB, func(rs *sql.Rows, q *engine.Quality) error {
-		return rs.Scan(&q.TS, &q.Src, &q.Dst, &q.Jitter, &q.Loss, &q.MOS)
-	}, `SELECT ts, src, dst, jitter, loss, mos FROM quality WHERE node_id=? AND call_id=? ORDER BY ts LIMIT 5000`, c.NodeID, c.CallID)
+	nodes := s.Engine.Nodes()
+	quality := []engine.Quality{}
+	for _, x := range append([]engine.Call{*c}, p.twins...) {
+		// Only the server that carries the audio has these; a proxy has none.
+		if quality, err = store.All(s.DB, func(rs *sql.Rows, q *engine.Quality) error {
+			return rs.Scan(&q.TS, &q.Src, &q.Dst, &q.Jitter, &q.Loss, &q.MOS)
+		}, `SELECT ts, src, dst, jitter, loss, mos FROM quality WHERE node_id=? AND call_id=? ORDER BY ts LIMIT 5000`, x.NodeID, x.CallID); err != nil {
+			return err
+		}
+		if len(quality) > 0 {
+			break
+		}
+	}
+	rel, err := s.named(p.related)
 	if err != nil {
 		return err
 	}
-	named, err := s.named(append([]engine.Call{*c}, rel...))
+	seen, err := s.named(append([]engine.Call{*c}, p.twins...))
 	if err != nil {
 		return err
 	}
-	names, err := s.peerNames([]int64{c.NodeID})
+	names, err := s.peerNames(p.nodes)
 	if err != nil {
 		return err
 	}
-	hosts := map[string]string{}
-	node := s.Engine.Nodes()[c.NodeID]
+	hosts, own, servers := map[string]string{}, map[string]string{}, map[int64]string{}
 	for k, n := range names {
 		hosts[k.ip] = n
 	}
-	for ip := range node.Local {
-		hosts[ip.String()] = node.Name
+	// The server of this call comes last, so its name wins for a shared address.
+	for _, id := range append(slices.DeleteFunc(s.Engine.Together(c.NodeID), func(id int64) bool { return id == c.NodeID }), c.NodeID) {
+		if n := nodes[id]; n != nil {
+			if slices.Contains(p.nodes, id) {
+				servers[id] = n.Name
+			}
+			for ip := range n.Local {
+				hosts[ip.String()], own[ip.String()] = n.Name, n.Name
+			}
+		}
 	}
 	findings := []engine.Finding{}
 	if len(msgs) > 0 { // traces are kept for less time than call records
 		findings = engine.Diagnose(c, msgs)
+		if len(p.nodes) > 1 || nodes[c.NodeID].Proxy() {
+			findings = engine.Sort(append(findings, engine.Hops(c, p.related, msgs, hosts, own)...))
+		}
 	}
-	return reply(w, map[string]any{"call": named[0], "related": named[1:], "related_certain": certain,
-		"messages": msgs, "quality": quality, "findings": findings, "hosts": hosts, "server": node.Name})
+	return reply(w, map[string]any{"call": seen[0], "related": rel, "related_certain": p.certain, "seen": seen, "servers": servers,
+		"messages": msgs, "quality": quality, "findings": findings, "hosts": hosts, "server": nodes[c.NodeID].Name})
 }
 
 func (s *Server) callPcap(w http.ResponseWriter, r *http.Request, u *User) error {
@@ -362,17 +391,11 @@ func (s *Server) callPcap(w http.ResponseWriter, r *http.Request, u *User) error
 	if err != nil {
 		return err
 	}
-	ids := []string{c.CallID}
-	if r.URL.Query().Get("related") == "1" {
-		rel, _, err := s.related(c)
-		if err != nil {
-			return err
-		}
-		for _, x := range rel {
-			ids = append(ids, x.CallID)
-		}
+	p, err := s.path(c)
+	if err != nil {
+		return err
 	}
-	msgs, err := s.messages(c.NodeID, ids)
+	msgs, err := s.trace(p, r.URL.Query().Get("related") == "1")
 	if err != nil {
 		return err
 	}

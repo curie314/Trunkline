@@ -243,7 +243,7 @@ func loopback(addr string) bool {
 func runAgent(ctx context.Context, args []string) error {
 	f := flag.NewFlagSet("agent", flag.ExitOnError)
 	srv := f.String("server", os.Getenv("TRUNKLINE_SERVER"), "address of the web interface, such as https://monitor.example.com")
-	listen := f.String("hep-listen", "127.0.0.1:9060", "where Asterisk's HEP export arrives (see hep.conf); empty to turn off")
+	listen := f.String("hep-listen", "127.0.0.1:9060", "where the HEP export of Asterisk (hep.conf) or Kamailio (siptrace) arrives; empty to turn off")
 	ports := f.String("sniff", "", "capture SIP from the network on these ports instead, separated by commas; needs root")
 	ami := f.String("ami", "", "Asterisk manager address, such as 127.0.0.1:5038, for queue figures")
 	pin := f.String("pin", os.Getenv("TRUNKLINE_PIN"), "fingerprint of the server's self-signed certificate")

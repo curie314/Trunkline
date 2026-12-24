@@ -245,6 +245,15 @@ func (s *Server) scope(r *http.Request, u *User, imports bool) ([]int64, error) 
 	return ids, nil
 }
 
+// once leaves out what another server counts already, when several servers are
+// looked at together. A single server shows all it handled.
+func once(r *http.Request) string {
+	if n, _ := strconv.ParseInt(r.URL.Query().Get("node"), 10, 64); n != 0 {
+		return ""
+	}
+	return " AND dup=0"
+}
+
 func pathID(r *http.Request) int64 {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	return id

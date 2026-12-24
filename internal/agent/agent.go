@@ -31,7 +31,7 @@ type Config struct {
 	Server string // https://monitor.example.com
 	Key    string
 	Pin    string   // fingerprint of the server's self-signed certificate
-	Listen string   // where Asterisk's own HEP export arrives; empty turns it off
+	Listen string   // where the HEP export of Asterisk or Kamailio arrives; empty turns it off
 	Ports  []uint16 // SIP ports to capture from the network; none turns it off
 	AMI    AMIConfig
 }
@@ -59,7 +59,7 @@ func Run(ctx context.Context, c Config) error {
 				}
 			}
 		}()
-		slog.Info("waiting for Asterisk's HEP export", "on", c.Listen)
+		slog.Info("waiting for SIP from Asterisk or Kamailio", "on", c.Listen)
 	}
 	if len(c.Ports) > 0 {
 		dec := packet.NewDecoder(func(p packet.Payload) {

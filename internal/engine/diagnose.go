@@ -23,6 +23,8 @@ type Message struct {
 	CSeq   int    `json:"cseq"`
 	SDP    bool   `json:"sdp"`
 	Repeat bool   `json:"repeat"` // retransmission of an earlier message
+
+	On []string `json:"on"` // the servers that recorded it
 }
 
 // Annotate fills the parsed fields of messages in time order.

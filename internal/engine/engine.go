@@ -27,12 +27,16 @@ type Node struct {
 	CustomerID int64
 	Name       string
 	Kind       string
+	Platform   string
 	KeyHash    string
 	CaptureID  uint32
 	SourceIP   netip.Addr
 	MaxCalls   int
 	Local      map[netip.Addr]bool
 }
+
+// Proxy tells whether this server passes calls on instead of ending them.
+func (n *Node) Proxy() bool { return n.Platform == "kamailio" || n.Platform == "opensips" }
 
 type message struct {
 	node     int64
@@ -82,6 +86,7 @@ func New(db *store.Store, maxCall time.Duration) (*Engine, error) {
 	e := &Engine{DB: db, events: make(chan event, 20000), pending: newBatch(),
 		lastSIP: map[int64]int64{}, lastAgent: map[int64]int64{}, warned: map[string]time.Time{}}
 	e.cor = NewCorrelator(e.isLocal, maxCall)
+	e.cor.Site = site{e}
 	if err := e.Reload(); err != nil {
 		return nil, err
 	}
@@ -97,7 +102,7 @@ func HashKey(k string) string {
 func (e *Engine) Reload() error {
 	rows, err := store.All(e.DB, func(r *sql.Rows, n *Node) error {
 		var src, ips string
-		if err := r.Scan(&n.ID, &n.CustomerID, &n.Name, &n.Kind, &n.KeyHash, &n.CaptureID, &src, &ips, &n.MaxCalls); err != nil {
+		if err := r.Scan(&n.ID, &n.CustomerID, &n.Name, &n.Kind, &n.Platform, &n.KeyHash, &n.CaptureID, &src, &ips, &n.MaxCalls); err != nil {
 			return err
 		}
 		n.SourceIP, _ = netip.ParseAddr(src)
@@ -108,7 +113,7 @@ func (e *Engine) Reload() error {
 			}
 		}
 		return nil
-	}, `SELECT id, customer_id, name, kind, key_hash, capture_id, source_ip, sip_ips, max_calls FROM nodes`)
+	}, `SELECT id, customer_id, name, kind, platform, key_hash, capture_id, source_ip, sip_ips, max_calls FROM nodes`)
 	if err != nil {
 		return err
 	}
@@ -417,6 +422,9 @@ func apply(cor *Correlator, b *batch, node int64, p *hep.Packet, wall time.Time,
 		if call != nil {
 			b.calls[key{node, call.CallID}] = *call
 			b.qual = append(b.qual, *q)
+			for _, t := range cor.share(call) {
+				b.calls[key{t.NodeID, t.CallID}] = *t
+			}
 		}
 	}
 }
@@ -432,15 +440,16 @@ func (e *Engine) Flush() error {
 	e.pending = newBatch()
 	e.mu.Unlock()
 	nodes := e.Nodes()
-	return save(e.DB, b, func(id int64) bool { return nodes[id] != nil })
+	return save(e.DB, b, func(id int64) bool { return nodes[id] != nil }, e.countOnce)
 }
 
-func save(db *store.Store, b *batch, known func(int64) bool) error {
+func save(db *store.Store, b *batch, known func(int64) bool, after func(*sql.Tx, *batch) error) error {
 	return db.Tx(func(tx *sql.Tx) error {
 		cs, err := tx.Prepare(`INSERT INTO calls(node_id,call_id,from_user,from_host,to_user,to_host,src,dst,peer_ip,direction,
 			start,ring,answer,end,state,result,code,reason,ended_by,codec,user_agent,related_id,mos,jitter,loss,reports)
 			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-			ON CONFLICT(node_id,call_id) DO UPDATE SET ring=excluded.ring, answer=excluded.answer, end=excluded.end,
+			ON CONFLICT(node_id,call_id) DO UPDATE SET direction=excluded.direction, peer_ip=excluded.peer_ip,
+			ring=excluded.ring, answer=excluded.answer, end=excluded.end,
 			state=excluded.state, result=excluded.result, code=excluded.code, reason=excluded.reason, ended_by=excluded.ended_by,
 			codec=excluded.codec, mos=excluded.mos, jitter=excluded.jitter, loss=excluded.loss, reports=excluded.reports`)
 		if err != nil {
@@ -488,6 +497,9 @@ func save(db *store.Store, b *batch, known func(int64) bool) error {
 				return err
 			}
 		}
+		if after != nil {
+			return after(tx, b)
+		}
 		return nil
 	})
 }
@@ -519,6 +531,7 @@ func (e *Engine) resume() error {
 			c.fromTag, c.inviteSeq = m.From.Tag, m.CSeq
 		}
 		ap, _ := netip.ParseAddrPort(c.Src)
+		c.from = e.cor.Site.Place(c.NodeID, ap.Addr())
 		c.srcIP, c.srcs, c.seen = ap.Addr(), map[netip.Addr]bool{ap.Addr(): true}, now
 		c.jSum, c.lSum = c.Jitter*float64(c.Reports), c.Loss*float64(c.Reports)
 		e.cor.Calls[key{c.NodeID, c.CallID}] = c
@@ -570,7 +583,9 @@ func (e *Engine) Active() []Call {
 	out := []Call{}
 	for _, c := range e.cor.Calls {
 		if c.State != "ended" {
-			out = append(out, *c)
+			x := *c
+			x.Dup = e.cor.dup(c)
+			out = append(out, x)
 		}
 	}
 	return out
@@ -591,10 +606,10 @@ func (e *Engine) Seen(node int64) (sipAt, agentAt int64) {
 
 func (e *Engine) sample(t time.Time) {
 	type cnt struct{ in, out, other int }
-	m := map[int64]*cnt{}
+	m, dup := map[int64]*cnt{}, map[int64]*cnt{}
 	for id, n := range e.Nodes() {
 		if n.Kind == "server" {
-			m[id] = &cnt{}
+			m[id], dup[id] = &cnt{}, &cnt{}
 		}
 	}
 	for _, c := range e.Active() {
@@ -602,13 +617,18 @@ func (e *Engine) sample(t time.Time) {
 		if n == nil {
 			continue
 		}
-		switch c.Direction {
-		case "in":
-			n.in++
-		case "out":
-			n.out++
-		default:
-			n.other++
+		for _, n := range []*cnt{n, dup[c.NodeID]} {
+			switch c.Direction {
+			case "in":
+				n.in++
+			case "out":
+				n.out++
+			default:
+				n.other++
+			}
+			if !c.Dup {
+				break
+			}
 		}
 	}
 	ts := t.UnixMilli() / 10000 * 10000
@@ -616,6 +636,11 @@ func (e *Engine) sample(t time.Time) {
 		for id, n := range m {
 			if _, err := tx.Exec(`INSERT OR REPLACE INTO samples VALUES(?,?,?,?,?)`, id, ts, n.in, n.out, n.other); err != nil {
 				return err
+			}
+			if d := dup[id]; *d != (cnt{}) {
+				if _, err := tx.Exec(`INSERT OR REPLACE INTO samples_dup VALUES(?,?,?,?,?)`, id, ts, d.in, d.out, d.other); err != nil {
+					return err
+				}
 			}
 		}
 		return nil
@@ -641,7 +666,7 @@ func (e *Engine) Import(node int64, r io.Reader) (calls, msgs int, err error) {
 	for k, c := range cor.Calls {
 		b.calls[k] = *c
 	}
-	err = save(e.DB, b, func(int64) bool { return true })
+	err = save(e.DB, b, func(int64) bool { return true }, nil)
 	return len(b.calls), len(b.msgs), err
 }
 

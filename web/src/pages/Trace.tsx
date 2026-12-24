@@ -13,6 +13,8 @@ export function TracePage({ id }: { id: string }) {
   const msgs = useMemo(() => (d ? (both ? d.messages : d.messages.filter((m) => m.call_id === d.call.call_id)) : []), [d, both])
   if (!d || !c) return error ? <><Problem>{error}</Problem><a href="#/calls">Back to call search</a></> : null
   const rel = d.related.length > 0
+  const seen = d.seen ?? []
+  const servers = Object.values(d.servers ?? {})
   return (
     <>
       <section className="panel callhead">
@@ -26,7 +28,7 @@ export function TracePage({ id }: { id: string }) {
           <div><dt>Peer</dt><dd>{c.peer || c.peer_ip}</dd></div>
           <div><dt>Codec</dt><dd>{c.codec || '–'}</dd></div>
           <div><dt>Voice quality</dt><dd className="num">{c.reports ? `MOS ${c.mos.toFixed(2)}` : 'not reported'}</dd></div>
-          <div><dt>Server</dt><dd>{d.server}</dd></div>
+          <div><dt>{servers.length > 1 ? 'Servers' : 'Server'}</dt><dd>{servers.length > 1 ? servers.join(', ') : d.server}</dd></div>
           <div className="wide"><dt>Call-ID</dt><dd className="mono">{c.call_id}</dd></div>
         </dl>
         <div className="actions">
@@ -41,6 +43,10 @@ export function TracePage({ id }: { id: string }) {
         <ul className="findings">{d.findings.map((f) => <li key={f.title} className={f.level}><Mark tone={f.level === 'critical' ? 'bad' : f.level === 'warning' ? 'warn' : 'mute'} /><div><strong>{f.title}</strong><p>{f.text}</p></div></li>)}</ul>
       )}
       {msgs.length === 0 ? <Empty title="The trace for this call is gone">SIP traces are kept for a shorter time than call records.</Empty> : <Ladder msgs={msgs} hosts={d.hosts} main={c.call_id} mixed={rel && both} />}
+      {seen.length > 1 && <Panel title="This leg on each server" note="A proxy passes a call on under the same Call-ID. Together it counts as one leg.">
+        <div className="scroll"><table><thead><tr><th></th><th>Server</th><th>Result</th><th>Peer</th><th className="r">Duration</th></tr></thead><tbody>{seen.map((r) => (
+          <tr key={r.id}><td><Dir dir={r.direction} /></td><td>{d.servers?.[r.node_id]}</td><td><Outcome call={r} /></td><td>{r.peer || d.hosts[r.peer_ip] || r.peer_ip}</td><td className="r num">{r.answer && r.end ? duration((r.end - r.answer) / 1000) : '–'}</td></tr>))}</tbody></table></div>
+      </Panel>}
       {rel && <Panel title="Other legs of this call">
         <div className="scroll"><table><tbody>{d.related.map((r) => (
           <tr key={r.id}><td><Dir dir={r.direction} /></td><td className="num"><a href={'#/call/' + r.id}>{r.from_user} → {r.to_user}</a></td><td><Outcome call={r} /></td><td>{r.peer || r.peer_ip}</td><td className="r num">{r.answer && r.end ? duration((r.end - r.answer) / 1000) : '–'}</td></tr>))}</tbody></table></div>
@@ -60,6 +66,7 @@ export function Ladder({ msgs, hosts, main, mixed }: { msgs: Message[]; hosts: R
     return seen
   }, [msgs])
   const m = msgs[Math.min(sel, msgs.length - 1)]
+  const many = useMemo(() => new Set(msgs.flatMap((x) => x.on ?? [])).size > 1, [msgs])
   const at = (h: string) => ((cols.indexOf(h) + 0.5) / cols.length) * 100
   return (
     <div className="trace">
@@ -82,7 +89,7 @@ export function Ladder({ msgs, hosts, main, mixed }: { msgs: Message[]; hosts: R
         })}</ol>
       </section>
       <section className="panel raw" aria-label="Selected message">
-        <header><div><h2>{m.label}</h2><p className="num">{m.src} → {m.dst} · {transport(m)} · {when(m.ts / 1000)}.{String(Math.floor(m.ts / 1000) % 1000).padStart(3, '0')}</p></div><Copy text={m.raw} /></header>
+        <header><div><h2>{m.label}</h2><p className="num">{m.src} → {m.dst} · {transport(m)} · {when(m.ts / 1000)}.{String(Math.floor(m.ts / 1000) % 1000).padStart(3, '0')}{many && m.on && ` · recorded by ${m.on.join(' and ')}`}</p></div><Copy text={m.raw} /></header>
         <pre>{colour(m.raw)}</pre>
       </section>
     </div>

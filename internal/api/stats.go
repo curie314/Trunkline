@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -77,9 +78,10 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, u *User) error
 		mins, step = 60, bucketFor[60]
 	}
 	dir, dargs := dirFilter(r)
+	dir += once(r)
 	now := time.Now().UnixMilli()
 	// Long periods barely change from one refresh to the next.
-	cacheKey := fmt.Sprint(ids, mins, dargs)
+	cacheKey := fmt.Sprint(ids, mins, dargs, once(r))
 	if b := s.recent.get(cacheKey, map[int]time.Duration{1440: 30 * time.Second, 10080: 5 * time.Minute, 43200: 20 * time.Minute}[mins]); b != nil {
 		w.Header().Set("Content-Type", "application/json")
 		_, err := w.Write(b)
@@ -122,9 +124,15 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, u *User) error
 	}
 	rows.Close()
 	// Peak calls at once in each bucket, over all selected servers together.
-	rows, err = s.DB.Query(`SELECT b, a, c, o FROM (SELECT ts/?*? b, SUM(calls_in) a, SUM(calls_out) c, SUM(calls_other) o,
-		ROW_NUMBER() OVER (PARTITION BY ts/?*? ORDER BY SUM(calls_in)+SUM(calls_out)+SUM(calls_other) DESC) n
-		FROM samples WHERE `+store.In("node_id", ids)+` AND ts>=? GROUP BY ts) WHERE n=1`, step, step, step, step, from/step*step)
+	samples := `SELECT ts, calls_in i, calls_out u, calls_other x FROM samples WHERE ` + store.In("node_id", ids) + ` AND ts>=?`
+	sargs := []any{step, step, step, step, from / step * step}
+	if once(r) != "" {
+		samples += ` UNION ALL SELECT ts, -calls_in, -calls_out, -calls_other FROM samples_dup WHERE ` + store.In("node_id", ids) + ` AND ts>=?`
+		sargs = append(sargs, from/step*step)
+	}
+	rows, err = s.DB.Query(`SELECT b, a, c, o FROM (SELECT ts/?*? b, SUM(i) a, SUM(u) c, SUM(x) o,
+		ROW_NUMBER() OVER (PARTITION BY ts/?*? ORDER BY SUM(i)+SUM(u)+SUM(x) DESC) n
+		FROM (`+samples+`) GROUP BY ts) WHERE n=1`, sargs...)
 	if err != nil {
 		return err
 	}
@@ -236,7 +244,8 @@ func (s *Server) peerNames(ids []int64) (map[peerKey]string, error) {
 
 type liveCall struct {
 	engine.Call
-	Peer string `json:"peer"`
+	Peer string  `json:"peer"`
+	Also []int64 `json:"also,omitempty"` // other servers that recorded the same leg
 }
 
 func (s *Server) live(w http.ResponseWriter, r *http.Request, u *User) error {
@@ -254,13 +263,34 @@ func (s *Server) live(w http.ResponseWriter, r *http.Request, u *User) error {
 	}
 	calls := []liveCall{}
 	count := map[string]int{}
+	merge := once(r) != ""
+	type leg struct {
+		customer int64
+		id       string
+	}
+	also := map[leg][]int64{}
+	nodes := s.Engine.Nodes()
+	legOf := func(c *engine.Call) leg {
+		if n := nodes[c.NodeID]; n != nil {
+			return leg{n.CustomerID, c.CallID}
+		}
+		return leg{}
+	}
 	for _, c := range s.Engine.Active() {
 		if !ok[c.NodeID] {
 			continue
 		}
+		if merge && c.Dup {
+			also[legOf(&c)] = append(also[legOf(&c)], c.NodeID)
+			continue
+		}
 		count[c.Direction]++
 		count[c.State]++
-		calls = append(calls, liveCall{c, names[peerKey{c.NodeID, c.PeerIP}]})
+		calls = append(calls, liveCall{Call: c, Peer: names[peerKey{c.NodeID, c.PeerIP}]})
+	}
+	for i := range calls {
+		calls[i].Also = also[legOf(&calls[i].Call)]
+		slices.Sort(calls[i].Also)
 	}
 	total := len(calls)
 	if !u.Traces {

@@ -6,6 +6,7 @@ export interface Call {
   start: number; ring: number; answer: number; end: number; state: 'setup' | 'ringing' | 'answered' | 'ended'
   result: string; code: number; reason: string; ended_by: string; codec: string; user_agent: string
   mos: number; jitter: number; loss: number; reports: number
+  also?: number[] // other servers that recorded the same leg
 }
 export interface Point { ts: number; attempts: number; answered: number; asr: Rate; acd: Rate; in: number | null; out: number | null; other: number | null }
 export interface Peer extends Kpi { node_id: number; ip: string; name: string }
@@ -22,12 +23,14 @@ export interface Node {
 export interface Message {
   id: number; call_id: string; ts: number; src: string; dst: string; proto: number; raw: string
   method: string; code: number; label: string; cseq: number; sdp: boolean; repeat: boolean
+  on?: string[] // the servers that recorded it
 }
 export interface Finding { level: 'critical' | 'warning' | 'info'; title: string; text: string }
 export interface Quality { ts: number; src: string; dst: string; jitter: number; loss: number; mos: number }
 export interface Trace {
   call: Call; related: Call[]; related_certain: boolean; messages: Message[]; quality: Quality[]
   findings: Finding[]; hosts: Record<string, string>; server: string
+  seen?: Call[]; servers?: Record<string, string>
 }
 export interface Reg { node_id: number; aor: string; contact: string; user_agent: string; src: string; ts: number; expires: number; code: number; reason: string; call_id: string }
 export interface Member { name: string; state: string; taken: number; last_call: number }

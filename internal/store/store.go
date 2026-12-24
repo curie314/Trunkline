@@ -52,9 +52,8 @@ CREATE TABLE IF NOT EXISTS calls(
   state TEXT NOT NULL, result TEXT NOT NULL, code INTEGER NOT NULL, reason TEXT NOT NULL,
   ended_by TEXT NOT NULL, codec TEXT NOT NULL, user_agent TEXT NOT NULL, related_id TEXT NOT NULL,
   mos REAL NOT NULL, jitter REAL NOT NULL, loss REAL NOT NULL, reports INTEGER NOT NULL,
+  dup INTEGER NOT NULL DEFAULT 0, -- 1 when a proxy in front recorded the same leg, and that one counts
   UNIQUE(node_id, call_id));
--- Holds every column the statistics read, so they never touch the table itself.
-CREATE INDEX IF NOT EXISTS calls_stats ON calls(node_id, start, direction, answer, end, ring, state, result, code, reports, mos, peer_ip, reason);
 CREATE INDEX IF NOT EXISTS calls_start ON calls(start);
 CREATE INDEX IF NOT EXISTS calls_related ON calls(node_id, related_id);
 CREATE INDEX IF NOT EXISTS calls_open ON calls(state) WHERE state <> 'ended';
@@ -71,6 +70,11 @@ CREATE TABLE IF NOT EXISTS quality(
 CREATE INDEX IF NOT EXISTS quality_call ON quality(node_id, call_id, ts);
 CREATE INDEX IF NOT EXISTS quality_ts ON quality(ts);
 CREATE TABLE IF NOT EXISTS samples(
+  node_id INTEGER NOT NULL REFERENCES nodes(id) ON DELETE CASCADE, ts INTEGER NOT NULL,
+  calls_in INTEGER NOT NULL, calls_out INTEGER NOT NULL, calls_other INTEGER NOT NULL,
+  PRIMARY KEY(node_id, ts)) WITHOUT ROWID;
+-- The part of samples that a proxy in front counts already.
+CREATE TABLE IF NOT EXISTS samples_dup(
   node_id INTEGER NOT NULL REFERENCES nodes(id) ON DELETE CASCADE, ts INTEGER NOT NULL,
   calls_in INTEGER NOT NULL, calls_out INTEGER NOT NULL, calls_other INTEGER NOT NULL,
   PRIMARY KEY(node_id, ts)) WITHOUT ROWID;
@@ -104,6 +108,11 @@ CREATE INDEX IF NOT EXISTS activity_ts ON activity(ts);
 CREATE INDEX IF NOT EXISTS alert_events_time ON alert_events(opened);
 `
 
+// callStats holds every column the statistics read, so they never touch the
+// table itself.
+const callStats = `CREATE INDEX IF NOT EXISTS calls_stats2 ON calls(node_id, start, dup, direction, answer, end, ring, state, result, code, reports, mos, peer_ip, reason);
+DROP INDEX IF EXISTS calls_stats`
+
 func Open(path string) (*Store, error) {
 	dsn := func(extra string) string {
 		q := url.Values{}
@@ -122,19 +131,24 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("opening %s: %w", path, err)
 	}
 	// Columns that databases of earlier versions lack.
-	for _, c := range []struct{ name, def string }{
-		{"traces", "INTEGER NOT NULL DEFAULT 1"}, {"totp_secret", "TEXT NOT NULL DEFAULT ''"},
-		{"totp_new", "TEXT NOT NULL DEFAULT ''"}, {"totp_last", "INTEGER NOT NULL DEFAULT 0"},
+	for _, c := range []struct{ table, name, def string }{
+		{"calls", "dup", "INTEGER NOT NULL DEFAULT 0"},
+		{"users", "traces", "INTEGER NOT NULL DEFAULT 1"}, {"users", "totp_secret", "TEXT NOT NULL DEFAULT ''"},
+		{"users", "totp_new", "TEXT NOT NULL DEFAULT ''"}, {"users", "totp_last", "INTEGER NOT NULL DEFAULT 0"},
 	} {
 		var has int
-		err := w.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('users') WHERE name=?`, c.name).Scan(&has)
+		err := w.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name=?`, c.table, c.name).Scan(&has)
 		if err == nil && has == 0 {
-			_, err = w.Exec(`ALTER TABLE users ADD COLUMN ` + c.name + ` ` + c.def)
+			_, err = w.Exec(`ALTER TABLE ` + c.table + ` ADD COLUMN ` + c.name + ` ` + c.def)
 		}
 		if err != nil {
 			w.Close()
 			return nil, fmt.Errorf("upgrading %s: %w", path, err)
 		}
+	}
+	if _, err := w.Exec(callStats); err != nil {
+		w.Close()
+		return nil, fmt.Errorf("upgrading %s: %w", path, err)
 	}
 	r, err := sql.Open("sqlite", dsn("&_pragma=query_only(1)"))
 	if err != nil {
@@ -231,7 +245,7 @@ func (s *Store) Purge(ctx context.Context, now time.Time, traces, cdrs, activity
 			time.Sleep(20 * time.Millisecond)
 		}
 	}
-	for _, t := range []string{"samples", "metrics"} {
+	for _, t := range []string{"samples", "samples_dup", "metrics"} {
 		if _, err := s.w.Exec(`DELETE FROM `+t+` WHERE ts < ?`, now.Add(-cdrs).UnixMilli()); err != nil {
 			return err
 		}

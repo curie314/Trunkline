@@ -15,6 +15,8 @@
 # --phone-code yes makes everyone sign in with a code from an authenticator app as well.
 # With --freepbx yes the agent's install also sets up the FreePBX on this machine: hep.conf and a
 # read-only login in manager_custom.conf, which FreePBX leaves alone. "remove agent" takes both out.
+# --sniff reads SIP from the network on these ports, for chan_sip or a Kamailio that must not be
+# changed; --sniff no goes back.
 # Run it again to change an option; the others keep their value. Data is never removed.
 set -eu
 
@@ -236,7 +238,7 @@ while [ $# -gt 0 ]; do
     --pin) pin=$2 ;;
     --ami-user) ami_user=$2 ;;
     --ami-secret) ami_secret=$2 ;;
-    --sniff) sniff=$2 ;;
+    --sniff) sniff=$2 ;; # "no" turns it off again
     --freepbx) [ "$2" = yes ] || fail "use --freepbx yes, or leave it out"; freepbx=1 ;;
     *) fail "unknown option $1" ;;
   esac
@@ -401,6 +403,7 @@ agent)
   if [ -z "$pin$key" ] && [ "${server:-$oldserver}" = "$oldserver" ]; then pin=$(old trunkline-agent -pin); fi
   given=$ami_user$ami_secret
   server=${server:-$oldserver} sniff=${sniff:-$(old trunkline-agent -sniff)}
+  [ "$sniff" != no ] || sniff=''
   key=${key:-$(oldkey TRUNKLINE_KEY)} ami_user=${ami_user:-$(oldkey AMI_USER)} ami_secret=${ami_secret:-$(oldkey AMI_SECRET)}
   [ -n "$server" ] && [ -n "$key" ] || fail "--server and --key are needed; copy the command from Servers, Connection steps"
   [ -z "$ami_user$ami_secret" ] || { [ -n "$ami_user" ] && [ -n "$ami_secret" ]; } || fail "--ami-user and --ami-secret go together"

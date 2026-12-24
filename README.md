@@ -23,7 +23,7 @@ The video and the pictures show generated sample data.
 - **Overview:** active calls, ASR, ACD, NER, post-dial delay, voice quality, per carrier and over time
 - **Live calls:** every call in progress, updated every two seconds
 - **Call search:** by number, address, result, SIP code, duration, time or Call-ID, with CSV export
-- **Call trace:** the SIP message flow of both legs, a plain explanation of what went wrong, pcap download
+- **Call trace:** the SIP message flow of both legs, also through a Kamailio in front, a plain explanation of what went wrong, pcap download
 - **pcap files:** open a capture from tcpdump or Wireshark and look at it the same way
 - **Queues and agents, phones and their registrations, server load**
 - **Alerts** on any of these figures, in the interface and by webhook (Slack, Mattermost and others)
@@ -83,6 +83,9 @@ Go to **Servers, Add a server**. It shows the exact steps with your key filled i
 **FreePBX:** choose FreePBX as the platform. Then one command does all of these steps. See
 [docs/FREEPBX.md](docs/FREEPBX.md).
 
+**Kamailio in front of Asterisk:** choose Kamailio as the platform and connect it as well. A call then appears
+as one trace through all servers, and counts once. See [docs/KAMAILIO.md](docs/KAMAILIO.md).
+
 **The check** changes nothing. It looks for what usually goes wrong: a service that stopped, a refused key,
 `hep.conf` pointing elsewhere, modules that are not loaded or that `modules.conf` skips after the next
 restart, a manager login that fails, a full disk. It prints the fix for each.
@@ -97,7 +100,8 @@ network instead, so skip steps 2 and 3. This cannot read SIP over TLS and has no
 ## How figures are counted
 
 Trunkline counts **call legs**. A caller connected to an agent is two legs: one from the carrier, one to
-the phone. Filter by direction or carrier to look at one side.
+the phone. Filter by direction or carrier to look at one side. A leg that passes through Kamailio and Asterisk
+counts once when all servers are selected.
 
 | Figure | Meaning |
 |---|---|
@@ -211,6 +215,7 @@ measured and will use a larger share of a core.
 - Tested on Asterisk 20.6 and 22.11 with PJSIP: over UDP on both, over TCP and TLS on 22.11. Other versions
   that have the `res_hep` modules should work but were not tried.
 - FreePBX was tested as version 17.0.21 on Asterisk 22.12, in a container. See [docs/FREEPBX.md](docs/FREEPBX.md).
+- Kamailio was tested as version 5.7.4 in front of two Asterisk 20.6 servers, over UDP. See [docs/KAMAILIO.md](docs/KAMAILIO.md).
 - WebRTC phones (SIP over WebSocket) were not tested.
 
 ## Build from source

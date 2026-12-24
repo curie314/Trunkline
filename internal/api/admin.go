@@ -2,6 +2,7 @@ package api
 
 import (
 	"database/sql"
+	"log/slog"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -81,6 +82,15 @@ func (s *Server) saveNode(w http.ResponseWriter, r *http.Request, u *User) error
 		if n := s.Engine.Nodes()[id]; n == nil || n.Kind != "server" {
 			return errNotFound
 		}
+		was := s.Engine.Nodes()[id]
+		defer func() {
+			// A server that became a proxy, or stopped being one, changes which record counts.
+			if n := s.Engine.Nodes()[id]; n != nil && n.Proxy() != was.Proxy() {
+				if err := s.Engine.Recount(n.CustomerID); err != nil {
+					slog.Error("counting calls again", "err", err)
+				}
+			}
+		}()
 		if _, err := s.DB.Exec(`UPDATE nodes SET name=?, platform=?, capture_id=?, source_ip=?, sip_ips=?, max_calls=? WHERE id=?`,
 			in.Name, in.Platform, in.CaptureID, in.SourceIP, sips, in.MaxCalls, id); err != nil {
 			return err
@@ -119,8 +129,9 @@ func (s *Server) deleteNode(w http.ResponseWriter, r *http.Request, u *User) err
 
 func (s *Server) removeNode(w http.ResponseWriter, r *http.Request, u *User, id int64, action string) error {
 	name := ""
-	if n := s.Engine.Nodes()[id]; n != nil {
-		name = n.Name
+	gone := s.Engine.Nodes()[id]
+	if gone != nil {
+		name = gone.Name
 	}
 	res, err := s.DB.Exec(`DELETE FROM nodes WHERE id=?`, id)
 	if err != nil {
@@ -131,6 +142,11 @@ func (s *Server) removeNode(w http.ResponseWriter, r *http.Request, u *User, id 
 	}
 	if err := s.Engine.Reload(); err != nil {
 		return err
+	}
+	if gone != nil && gone.Proxy() {
+		if err := s.Engine.Recount(gone.CustomerID); err != nil {
+			return err
+		}
 	}
 	if err := s.record(r, u.Username, action, name); err != nil {
 		return err

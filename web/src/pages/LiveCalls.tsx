@@ -38,7 +38,7 @@ export function LiveCalls() {
               <td>{c.peer || <span className="num">{c.peer_ip}</span>}</td>
               <td>{c.codec}</td>
               <td className="r num">{c.reports ? c.mos.toFixed(2) : '–'}</td>
-              {servers.length > 1 && <td>{nodeName(c.node_id)}</td>}
+              {servers.length > 1 && <td>{[c.node_id, ...(c.also ?? [])].map(nodeName).join(', ')}</td>}
             </tr>))}</tbody>
         </table></div>
       )}

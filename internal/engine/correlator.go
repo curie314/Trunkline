@@ -40,10 +40,12 @@ type Call struct {
 	Jitter    float64 `json:"jitter"`
 	Loss      float64 `json:"loss"`
 	Reports   int     `json:"reports"`
+	Dup       bool    `json:"-"` // a proxy in front recorded the same leg, and that one counts
 
 	fromTag   string
 	inviteSeq int
 	srcIP     netip.Addr
+	from      Place               // where the caller is, for a proxy
 	srcs      map[netip.Addr]bool // every hop that sent this INVITE
 	canceled  bool
 	seen      time.Time // wall clock, for timeouts
@@ -97,6 +99,27 @@ type Correlator struct {
 	regs    map[key]*Reg
 	MaxCall time.Duration // answered calls with no BYE are closed after this
 	Local   func(node int64, ip netip.Addr) bool
+
+	// Site describes the servers that belong together. Nil when there is only one.
+	Site Site
+}
+
+// Place is where an address belongs, as seen from one server.
+type Place int
+
+const (
+	Outside Place = iota // a carrier, a phone, or a server that is not connected
+	PBX                  // another connected server that ends calls, such as Asterisk
+	Proxy                // another connected proxy
+)
+
+// Site knows how the connected servers of one company relate. A proxy such as
+// Kamailio passes a call on under the same Call-ID, so it is recorded there
+// and on the server behind it.
+type Site interface {
+	IsProxy(node int64) bool
+	Place(node int64, ip netip.Addr) Place
+	Proxies(node int64) []int64 // the other proxies of the same company
 }
 
 func NewCorrelator(local func(int64, netip.Addr) bool, maxCall time.Duration) *Correlator {
@@ -138,6 +161,7 @@ func (c *Correlator) SIP(node int64, m *sip.Msg, ts, wall time.Time, src, dst ne
 		if len(call.srcs) < 16 {
 			call.srcs[src.Addr()] = true
 		}
+		c.forwarded(call, src, dst)
 		call.seen = wall
 		c.codec(call, m)
 		return call, nil
@@ -190,7 +214,7 @@ func (c *Correlator) response(call *Call, m *sip.Msg, ms int64, dst netip.AddrPo
 	default:
 		// Behind a proxy the same Call-ID crosses several hops. Only the answer
 		// to the first hop decides: a proxy may still try another route.
-		if len(call.srcs) > 1 && dst.Addr() != call.srcIP {
+		if (len(call.srcs) > 1 || c.proxy(call.NodeID)) && dst.Addr() != call.srcIP {
 			return
 		}
 		if (m.Code == 401 || m.Code == 407) && !call.canceled {
@@ -226,7 +250,18 @@ func (c *Correlator) codec(call *Call, m *sip.Msg) {
 	}
 }
 
+func (c *Correlator) proxy(node int64) bool { return c.Site != nil && c.Site.IsProxy(node) }
+
 func (c *Correlator) direct(call *Call, src, dst netip.AddrPort) {
+	if c.proxy(call.NodeID) {
+		// Everything enters a proxy. What counts is on which side the caller is.
+		call.from = c.Site.Place(call.NodeID, src.Addr())
+		call.Direction, call.PeerIP = "in", src.Addr().String()
+		if call.from == PBX {
+			call.Direction = "out"
+		}
+		return
+	}
 	from, to := c.Local(call.NodeID, src.Addr()), c.Local(call.NodeID, dst.Addr())
 	switch {
 	case to && !from:
@@ -238,11 +273,28 @@ func (c *Correlator) direct(call *Call, src, dst netip.AddrPort) {
 	}
 }
 
+// forwarded notes where a proxy sent an outbound call. The last try counts,
+// because that is the one that was answered or gave the final error.
+func (c *Correlator) forwarded(call *Call, src, dst netip.AddrPort) {
+	if !c.proxy(call.NodeID) || call.from == Outside || !c.Local(call.NodeID, src.Addr()) || c.Local(call.NodeID, dst.Addr()) {
+		return
+	}
+	switch to := c.Site.Place(call.NodeID, dst.Addr()); {
+	case call.from == PBX && to == PBX:
+		call.Direction, call.PeerIP = "other", dst.Addr().String()
+	case call.from == PBX || to == Outside:
+		call.Direction, call.PeerIP = "out", dst.Addr().String()
+	}
+}
+
 func (c *Correlator) register(node int64, m *sip.Msg, ts, wall time.Time, src netip.AddrPort) *Reg {
 	aor := m.To.User + "@" + m.To.Host
 	k := key{node, aor}
 	r := c.regs[k]
 	if m.Request {
+		if c.proxy(node) && c.Local(node, src.Addr()) {
+			return nil // passed on to another registrar; the phone is the earlier hop
+		}
 		if r == nil {
 			r = &Reg{NodeID: node, AOR: aor}
 			c.regs[k] = r
@@ -315,6 +367,35 @@ func (c *Correlator) RTCP(node int64, callID string, payload []byte, ts, wall ti
 	call.MOS = MOS(call.Codec, call.Jitter, call.Loss)
 	call.seen = wall
 	return call, q
+}
+
+// share copies the voice quality of a call to the proxies that recorded the
+// same leg. A proxy sees no audio itself, and its record is the one that counts.
+func (c *Correlator) share(call *Call) (changed []*Call) {
+	if c.Site == nil || c.proxy(call.NodeID) {
+		return nil
+	}
+	for _, p := range c.Site.Proxies(call.NodeID) {
+		if t := c.Calls[key{p, call.CallID}]; t != nil {
+			t.MOS, t.Jitter, t.Loss, t.Reports = call.MOS, call.Jitter, call.Loss, call.Reports
+			changed = append(changed, t)
+		}
+	}
+	return changed
+}
+
+// dup tells whether another record of the same leg is the one that counts.
+func (c *Correlator) dup(call *Call) bool {
+	if c.Site == nil {
+		return false
+	}
+	isProxy := c.proxy(call.NodeID)
+	for _, p := range c.Site.Proxies(call.NodeID) {
+		if (!isProxy || p < call.NodeID) && c.Calls[key{p, call.CallID}] != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // impairment is what a codec costs before any loss (Ie), and how well it hides

@@ -1,5 +1,14 @@
 # Changelog
 
+## Next version
+
+- Kamailio in front of Asterisk: connect both, and a call is one trace through all servers. It says which server
+  gave the error first and which one did not reply. See `docs/KAMAILIO.md`
+- A leg that Kamailio and Asterisk both recorded counts once in all figures, under its real carrier
+- `check` looks at Kamailio's `siptrace` settings
+- `--sniff no` turns reading from the network off again
+- The other leg of a call is also found when the PBX added or removed a prefix
+
 ## 1.1.0
 
 - The installer asks from where you want to open Trunkline: your own network, the internet, or only this

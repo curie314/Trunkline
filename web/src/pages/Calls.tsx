@@ -109,7 +109,7 @@ export function Calls({ params }: { params: URLSearchParams }) {
               <td className="r num">{c.ring ? ((c.ring - c.start) / 1000).toFixed(1) + ' s' : '–'}</td>
               <td className="r num">{c.reports ? c.mos.toFixed(2) : '–'}</td>
               <td>{c.peer || <span className="num">{c.peer_ip}</span>}</td>
-              {servers.length > 1 && !node && <td>{nodeName(c.node_id)}</td>}
+              {servers.length > 1 && !node && <td>{[c.node_id, ...(c.also ?? [])].map(nodeName).join(', ')}</td>}
             </tr>))}</tbody>
         </table></div>
       )}

@@ -61,7 +61,7 @@ func (c *Check) All() int {
 		c.server(srv)
 	}
 	if agent != nil {
-		fmt.Fprintln(c.Out, "Agent and Asterisk")
+		fmt.Fprintln(c.Out, "Agent")
 		c.agent(agent)
 	}
 	if c.bad == 0 {
@@ -151,6 +151,84 @@ func (c *Check) server(args []string) {
 	}
 }
 
+var (
+	kamFile = regexp.MustCompile(`(?:^|\s)-f\s*(\S+)`)
+	kamInc  = regexp.MustCompile(`(?m)^\s*(?:#!|!!)?(?:include|import)_file\s+"([^"]+)"`)
+	kamURI  = regexp.MustCompile(`(?m)^\s*modparam\(\s*"siptrace"\s*,\s*"duplicate_uri"\s*,\s*"sips?:([^";]+)`)
+	kamMode = regexp.MustCompile(`(?m)^\s*modparam\(\s*"siptrace"\s*,\s*"trace_mode"\s*,\s*(\d+)`)
+	kamHEP  = regexp.MustCompile(`(?m)^\s*modparam\(\s*"siptrace"\s*,\s*"hep_mode_on"\s*,\s*1`)
+	kamV3   = regexp.MustCompile(`(?m)^\s*modparam\(\s*"siptrace"\s*,\s*"hep_version"\s*,\s*3`)
+)
+
+// kamailio checks a Kamailio on this machine, and tells whether there is one.
+func (c *Check) kamailio(args []string) bool {
+	ps, _ := c.Run("ps", "-C", "kamailio", "-o", "args=")
+	if !strings.Contains(ps, "kamailio") {
+		return false
+	}
+	c.ok("Kamailio is running.")
+	if sniff := arg(args, "-sniff"); sniff != "" {
+		c.ok("SIP is read from the network on port %s, so kamailio.cfg needs no change.", sniff)
+		return true
+	}
+	file := "/etc/kamailio/kamailio.cfg"
+	if m := kamFile.FindStringSubmatch(ps); m != nil {
+		file = m[1]
+	}
+	listen := arg(args, "-hep-listen")
+	if listen == "" {
+		listen = "127.0.0.1:9060"
+	}
+	const steps = "Compare it with the lines under Servers, Connection steps, then restart Kamailio."
+	const other = "Or leave Kamailio as it is and read SIP from the network: sudo ./install.sh agent --sniff 5060"
+	cfg, err := readKamailio(file, 0)
+	uri, mode := kamURI.FindStringSubmatch(cfg), kamMode.FindStringSubmatch(cfg)
+	switch {
+	case err != nil:
+		c.note("%s could not be read, so it is unknown whether Kamailio sends to the agent.", file)
+	case uri == nil:
+		c.fix(file+" does not send SIP to the agent.", steps, other)
+	case uri[1] != listen:
+		c.fix(file+" sends SIP to "+uri[1]+", not to the agent on "+listen+".", "Kamailio can send all its SIP to one place only. If that is a tool you need, keep it.", other)
+	case !kamHEP.MatchString(cfg) || !kamV3.MatchString(cfg):
+		c.fix(file+" does not send in the HEP version 3 format.", steps)
+	case mode == nil && !strings.Contains(cfg, "sip_trace("):
+		c.fix(file+" sets no trace_mode, so nothing is sent.", steps)
+	default:
+		c.ok("%s sends to the agent.", file)
+	}
+	// This asks the running Kamailio, which may be older than the file.
+	switch out, err := c.Run("kamcmd", "siptrace.status", "check"); {
+	case strings.Contains(out, "Enabled"):
+		c.ok("Tracing is on in the running Kamailio.")
+	case strings.Contains(out, "Disabled"):
+		c.fix("Tracing is off in the running Kamailio.", "sudo kamcmd siptrace.status on", "And set  trace_on  to 1 in "+file+", or it is off again after a restart.")
+	case strings.Contains(out, "not found") && uri != nil:
+		c.fix("The running Kamailio does not have the siptrace module yet.", "Check the file: sudo kamailio -c", "Then, at a quiet time: sudo systemctl restart kamailio")
+	case err != nil && uri != nil:
+		c.note("kamcmd cannot ask the running Kamailio, so it is unknown whether it was restarted since the file changed.")
+	}
+	return true
+}
+
+// readKamailio reads a configuration with the files it includes.
+func readKamailio(file string, depth int) (string, error) {
+	b, err := os.ReadFile(file)
+	if err != nil || depth > 5 {
+		return "", err
+	}
+	s := string(b)
+	for _, m := range kamInc.FindAllStringSubmatch(s, -1) {
+		p := m[1]
+		if !filepath.IsAbs(p) {
+			p = filepath.Join(filepath.Dir(file), p)
+		}
+		t, _ := readKamailio(p, depth+1)
+		s += "\n" + t
+	}
+	return s, nil
+}
+
 var modules = []string{"res_hep", "res_hep_pjsip", "res_hep_rtcp"}
 
 func (c *Check) agent(args []string) {
@@ -166,7 +244,11 @@ func (c *Check) agent(args []string) {
 		c.ok("The monitoring server accepts this agent.")
 	}
 
+	kam := c.kamailio(args)
 	ver, err := c.Run("asterisk", "-rx", "core show version")
+	if kam && (err != nil || !strings.Contains(ver, "Asterisk")) {
+		return // a proxy on a machine of its own
+	}
 	if err != nil || !strings.Contains(ver, "Asterisk") {
 		c.fix("Asterisk does not answer on its command line.", "Run this check with sudo. See if it runs: sudo asterisk -rx 'core show version'")
 		return
