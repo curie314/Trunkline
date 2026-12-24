@@ -86,6 +86,7 @@ func TestProxyInFront(t *testing.T) {
 			NodeID    int64  `json:"node_id"`
 			Direction string
 			Also      []int64
+			Legs      []struct{ Match bool }
 		}
 		Summary struct{ Attempts, Answered int }
 		Total   int
@@ -97,8 +98,12 @@ func TestProxyInFront(t *testing.T) {
 			KPI struct{ Attempts int }
 		}
 		c.do("GET", "/overview?"+q, nil, &o)
-		if len(l.Calls) != l.Summary.Attempts || o.KPI.Attempts != l.Summary.Attempts {
-			t.Errorf("%q: %d rows, %d in the sum, %d in the overview", q, len(l.Calls), l.Summary.Attempts, o.KPI.Attempts)
+		legs := 0 // the legs of one call share a row
+		for _, x := range l.Calls {
+			legs += max(1, len(x.Legs))
+		}
+		if legs != l.Summary.Attempts || o.KPI.Attempts != l.Summary.Attempts {
+			t.Errorf("%q: %d legs, %d in the sum, %d in the overview", q, legs, l.Summary.Attempts, o.KPI.Attempts)
 		}
 		return l.Summary.Attempts
 	}

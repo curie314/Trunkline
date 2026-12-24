@@ -24,7 +24,8 @@ The video and the pictures show generated sample data.
 
 - **Overview:** active calls, ASR, ACD, NER, post-dial delay, voice quality, per carrier and over time
 - **Live calls:** every call in progress, updated every two seconds
-- **Call search:** by number, address, result, SIP code, duration, time or Call-ID, with CSV export
+- **What is wrong now:** the overview names the carrier or server behind failed calls, with a link to them
+- **Call search:** one row per call, by number, address, result, SIP code, duration, time or Call-ID, with CSV export
 - **Call trace:** the SIP message flow of both legs, also through a Kamailio in front, a plain explanation of what went wrong, pcap download
 - **pcap files:** open a capture from tcpdump or Wireshark and look at it the same way
 - **Queues and agents, phones and their registrations, server load**
@@ -121,8 +122,12 @@ compare calls and to spot trouble, not as a contract figure.
 Inbound and outbound are seen from the Asterisk server. They depend on its own IP addresses, which the
 agent reports. If the server is behind NAT, add its public address under **Servers, Edit**.
 
-When Asterisk does not say which two legs belong together, the trace page matches them by number and time
-and says so.
+Call search shows one row per call and lists its legs when you open it. The figures above the list and the CSV
+file count legs. When Asterisk does not say which legs belong together, Trunkline matches them by number and time
+and says so. The second leg must start within a minute of the first, while that one is still open.
+
+The overview names a carrier when it failed or refused at least 5 calls in the last hour, and at least 20% of those
+sent to it. The same limits hold for calls that a server itself refused, and for calls with poor audio (MOS under 3.6).
 
 ## Privacy
 

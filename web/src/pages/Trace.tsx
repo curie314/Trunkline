@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { isDemo, type Message, type Quality, type Trace } from '../api'
 import { duration, useApi, when } from '../lib'
 import { Copy, Dir, Empty, Mark, Outcome, Panel, Problem } from '../ui'
@@ -69,8 +69,8 @@ export function Ladder({ msgs, hosts, main, mixed }: { msgs: Message[]; hosts: R
   const many = useMemo(() => new Set(msgs.flatMap((x) => x.on ?? [])).size > 1, [msgs])
   const at = (h: string) => ((cols.indexOf(h) + 0.5) / cols.length) * 100
   return (
-    <div className="trace">
-      <section className="panel ladder" aria-label="Message flow">
+    <div className={'trace' + (cols.length > 5 ? ' stacked' : cols.length > 3 ? ' long' : '')} style={{ '--cols': cols.length } as CSSProperties}>
+      <section className="panel ladder" aria-label="Message flow"><div>
         <div className="hosts" style={{ gridTemplateColumns: `64px repeat(${cols.length}, minmax(0,1fr))` }}><span />{cols.map((h) => <div key={h}><strong>{hosts[h] || h}</strong>{hosts[h] && <small className="num">{h}</small>}</div>)}</div>
         <ol>{msgs.map((x, i) => {
           const a = at(hostOf(x.src)), b = at(hostOf(x.dst)), same = a === b
@@ -82,11 +82,11 @@ export function Ladder({ msgs, hosts, main, mixed }: { msgs: Message[]; hosts: R
               <time className="num" title={new Date(x.ts / 1000).toISOString()}>{i === 0 ? '0' : dt < 1000 ? `+${dt.toFixed(0)} ms` : `+${(dt / 1000).toFixed(1)} s`}</time>
               <span className="lane">
                 {cols.map((h) => <i key={h} className="rail" style={{ left: at(h) + '%' }} />)}
-                <span className="lbl" style={same ? { left: a + '%', transform: 'translateX(-50%)' } : { left: Math.min(a, b) + '%', width: Math.abs(a - b) + '%' }}>{x.label}{x.sdp && <em>SDP</em>}{x.repeat && <em className="rep">repeated</em>}</span>
+                <span className="lbl" style={same ? { left: a + '%', transform: 'translateX(-50%)' } : { left: Math.min(a, b) + '%', width: Math.abs(a - b) + '%' }}><span title={x.label}>{x.label}</span>{x.sdp && <em>SDP</em>}{x.repeat && <em className="rep">repeated</em>}</span>
                 {!same && <span className={'arrow ' + (b > a ? 'right' : 'left')} style={{ left: Math.min(a, b) + '%', width: Math.abs(a - b) + '%' }} />}
               </span>
             </button></li>)
-        })}</ol>
+        })}</ol></div>
       </section>
       <section className="panel raw" aria-label="Selected message">
         <header><div><h2>{m.label}</h2><p className="num">{m.src} → {m.dst} · {transport(m)} · {when(m.ts / 1000)}.{String(Math.floor(m.ts / 1000) % 1000).padStart(3, '0')}{many && m.on && ` · recorded by ${m.on.join(' and ')}`}</p></div><Copy text={m.raw} /></header>

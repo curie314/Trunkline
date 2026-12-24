@@ -153,6 +153,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /api/totp/disable", s.auth(s.totpDisable))
 	m.HandleFunc("GET /api/overview", s.auth(s.overview))
 	m.HandleFunc("GET /api/live", s.auth(s.live))
+	m.HandleFunc("GET /api/problems", s.auth(s.problems))
 	m.HandleFunc("GET /api/calls", s.auth(s.calls))
 	m.HandleFunc("GET /api/calls.csv", s.traces(s.callsCSV))
 	m.HandleFunc("GET /api/calls/{id}", s.traces(s.call))

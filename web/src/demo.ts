@@ -1,6 +1,6 @@
 // Backs the click-through demo: the same interface over a recording of the
 // server's own sample traffic, moved to the present. No server is involved.
-import type { Call, Kpi, Live, Overview, Queue, Reg, Trace } from './api'
+import type { Call, CallRow, Kpi, Live, Overview, Problems, Queue, Reg, Trace, Trouble } from './api'
 
 interface Base {
   T: number; nodes: { id: number; last_sip: number; last_agent: number; calls: number }[]
@@ -65,6 +65,19 @@ export async function demoApi(url: string, method: string): Promise<unknown> {
     const l = (await file<Call[]>('calls.json')).map(view)
     return base.nodes.map((n) => ({ ...n, last_sip: now, last_agent: now, calls: l.filter((c) => c && c.state !== 'ended' && c.node_id === n.id).length }))
   }
+  if (path === '/problems') {
+    const l = (await calls()).filter((c) => c.start >= now - 3600000 && c.direction === 'out')
+    const names = new Map(l.map((c) => [c.peer_ip, c.peer]))
+    const problems: Trouble[] = []
+    for (const n of base.nodes) for (const [ip, name] of names) {
+      const all = l.filter((c) => c.node_id === n.id && c.peer_ip === ip)
+      for (const code of new Set(all.filter((c) => c.result === 'failed').map((c) => c.code))) {
+        const bad = all.filter((c) => c.result === 'failed' && c.code === code)
+        if (bad.length >= 5 && bad.length * 5 >= all.length) problems.push({ kind: 'peer', node_id: n.id, ip, name, dir: 'out', result: 'failed', code, reason: bad[0].reason, count: bad.length, total: all.length })
+      }
+    }
+    return { problems: problems.sort((a, b) => b.count - a.count).slice(0, 3), more: 0, legs: l.length } satisfies Problems
+  }
   if (path === '/alerts') return { ...base.alerts, events: base.alerts.events.map((e, i) => ({ ...e, opened: opened - (4 + i) * 60000 })) }
   if (path === '/queues') return { now, queues: base.queues.queues.filter((x) => !node || String(x.node_id) === node).map((x) => ({ ...x, ts: now })) }
   if (path === '/regs') return { now, regs: base.regs.regs.filter((r) => !node || String(r.node_id) === node).map((r) => ({ ...r, ts: r.ts + past, expires: r.expires && r.expires + past })) }
@@ -91,14 +104,25 @@ export async function demoApi(url: string, method: string): Promise<unknown> {
     const r = q.get('result') ?? ''
     const len = (c: Call) => (c.answer && c.end ? (c.end - c.answer) / 1000 : -1)
     const l = (await calls()).filter((c) =>
+      (!q.get('last') || c.start >= now - +q.get('last')! * 60000) && ['call_id', 'from_user', 'to_user', 'src', 'dst'].some((k) => has(String(c[k as keyof Call]), 'q')) &&
       (!q.get('from') || c.start >= +q.get('from')!) && (!q.get('to') || c.start < +q.get('to')!) &&
       (has(c.from_user, 'number') || has(c.to_user, 'number')) && has(c.from_user, 'caller') && has(c.to_user, 'callee') && has(c.call_id, 'call_id') &&
       (has(c.src, 'ip') || has(c.dst, 'ip')) && (!q.get('dir') || c.direction === q.get('dir')) && (!q.get('code') || c.code === +q.get('code')!) &&
       (!q.get('min') || len(c) >= +q.get('min')!) && (!q.get('max') || (len(c) >= 0 && len(c) <= +q.get('max')!)) &&
       (!r || (r === 'answered' ? c.answer > 0 : r === 'unanswered' ? !c.answer && c.state === 'ended' : r === 'active' ? c.state !== 'ended' : r === 'poor' ? c.reports > 0 && c.mos < 3.6 : c.result === r)))
       .sort((a, b) => b.start - a.start)
+    // The recording names the first leg of each call, so no guess is needed.
+    const all = (await calls()) as (Call & { related_id?: string })[]
+    const first = (c: Call & { related_id?: string }) => (c.related_id && all.some((x) => x.node_id === c.node_id && x.call_id === c.related_id) ? c.related_id : c.call_id)
+    const found = new Set(l.map((c) => c.id))
+    const groups = new Map<string, (Call & { match: boolean })[]>()
+    for (const c of all) { const k = c.node_id + first(c); groups.set(k, [...(groups.get(k) ?? []), { ...c, match: found.has(c.id) }]) }
+    const rows: CallRow[] = [...groups.values()].filter((g) => g.some((c) => c.match)).map((g) => {
+      g.sort((a, b) => a.start - b.start)
+      return { ...g[0], certain: true, legs: g.length > 1 ? g : undefined }
+    }).sort((a, b) => b.start - a.start)
     const i = +(q.get('after') ?? 0)
-    return { calls: l.slice(i, i + 100), next: i + 100 < l.length ? String(i + 100) : '', summary: kpi(l) }
+    return { calls: rows.slice(i, i + 100), next: i + 100 < rows.length ? String(i + 100) : '', summary: kpi(l), week: false }
   }
   throw new Error('This part is not in the demo.')
 }

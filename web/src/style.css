@@ -80,10 +80,12 @@ main > button { align-self: start }
 .two.wide-left { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) }
 .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px }
 
-.alarm { height: auto; width: 100%; padding: 12px 16px; background: var(--bad-field); border: 0; border-radius: 8px; text-align: left; white-space: normal; gap: 12px }
-.alarm:hover { background: var(--bad-field); opacity: .9 }
-.alarm > span { flex: 1 }
-.alarm em { font-style: normal; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap }
+.attention { display: grid; gap: 2px; border-radius: 8px; overflow: clip } .attention:empty { display: none }
+.attention button { height: auto; width: 100%; padding: 11px 16px; background: var(--bad-field); border: 0; border-radius: 0; text-align: left; white-space: normal; gap: 12px }
+.attention button:hover { opacity: .9 } .attention button:focus-visible { outline-offset: -2px }
+.attention button > span { flex: 1 }
+.attention em { font-style: normal; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap }
+.attention p { display: flex; align-items: center; gap: 8px; color: var(--dim) }
 .now { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 28px }
 .big { display: flex; flex-direction: column }
 .big > strong { font-size: 84px; font-weight: 500; line-height: 1; letter-spacing: -.05em; margin: 10px 0 16px }
@@ -124,6 +126,9 @@ td select { height: 30px; padding: 0 8px }
 .panel > header input { width: 240px; max-width: 45vw }
 .activity + button { margin-top: 12px }
 tr.off { color: var(--dim) }
+.calls td:first-child { width: 48px } .calls td small { white-space: nowrap } .peers i { font-style: normal; color: var(--dim) }
+tr.leg td { background: var(--hover); border-top-color: transparent; font-size: 14px; padding-block: 6px } tr.leg td:first-child { padding-left: 20px }
+.open { width: 30px; height: 30px; min-height: 0; padding: 0; margin: -5px 0 -5px -8px; border-color: transparent; background: none; justify-content: center; vertical-align: middle } .open svg { width: 14px; height: 14px } .open[aria-expanded='true'] svg { transform: rotate(90deg) }
 td small { display: block }
 .bar { display: flex; align-items: center; gap: 10px }
 .bar i, .meter i { flex: 1; min-width: 48px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden }
@@ -144,8 +149,9 @@ td small { display: block }
 .summary { color: var(--dim) } .summary strong { color: var(--ink) } .busy { opacity: .5 }
 
 .field { display: grid; gap: 4px } .field > span { font-size: 13px; color: var(--dim) } .field input, .field select { width: 100% }
-.search { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px }
-.search details, .search .actions { grid-column: 1 / -1 }
+.search { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px } .search > .field:first-child { grid-column: span 4 }
+.search details, .search .actions, .times { grid-column: 1 / -1 }
+.times { align-items: end } .times a:not(.button) { line-height: 36px } .times .field { flex: 0 1 220px }
 .search details > div { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-top: 10px }
 summary { cursor: pointer; color: var(--dim); font-size: 14px; width: fit-content }
 .inline { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-top: 14px } .inline .field { flex: 0 1 220px }
@@ -160,17 +166,20 @@ dl dt { font-size: 13px; color: var(--dim) }
 .findings li { display: flex; gap: 12px; background: var(--panel); border-radius: 8px; padding: 14px 18px } .findings .mark { margin-top: 4px }
 .findings li.critical { background: var(--bad-field) } .findings p { max-width: 85ch }
 .trace { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 14px; align-items: start }
+.trace.long { grid-template-columns: minmax(0, 2.1fr) minmax(0, 1fr) } .trace.stacked { grid-template-columns: minmax(0, 1fr) }
 .ladder { padding: 0 0 12px; overflow: clip }
+.stacked .raw { bottom: 14px; top: auto; max-height: 42vh; box-shadow: 0 0 0 1px var(--line), 0 6px 24px #0003 }
 .hosts { display: grid; position: sticky; top: 0; background: var(--panel); z-index: 1; padding: 14px 12px 10px; border-bottom: 1px solid var(--line); border-radius: 8px 8px 0 0 }
 .hosts div { text-align: center; overflow-wrap: anywhere; line-height: 1.3; padding: 0 4px } .hosts small { display: block; font-size: 12px }
-.ladder button { display: grid; grid-template-columns: 64px minmax(0, 1fr); width: 100%; height: 38px; border: 0; border-radius: 0; background: none; padding: 0 12px; gap: 0; --c: var(--ink) }
-.ladder button:hover { background: var(--hover) } .ladder button[aria-pressed='true'] { background: light-dark(#dcebfc, #1c2f45) }
+.ladder button { display: grid; grid-template-columns: 64px minmax(0, 1fr); width: 100%; height: 38px; border: 0; border-radius: 0; padding: 0 12px; gap: 0; --c: var(--ink); --row: var(--panel); background: var(--row) }
+.ladder button:hover { --row: var(--hover) } .ladder button[aria-pressed='true'] { --row: light-dark(#dcebfc, #1c2f45) }
 .ladder button:focus-visible { outline-offset: -2px }
 .ladder button.bad { --c: var(--bad); color: inherit } .ladder button.ok { --c: var(--good) }
 .ladder time { font-size: 12px; color: var(--dim); text-align: left }
 .lane { position: relative; height: 38px }
 .rail { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--quiet) }
 .lbl { position: absolute; top: 3px; text-align: center; font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; color: var(--c); padding: 0 6px }
+.lbl > span { background: var(--row); padding: 0 3px }
 .lbl em { font-style: normal; font-weight: 400; color: var(--dim); margin-left: 6px; font-size: 12px } .lbl em.rep { color: var(--warn) }
 .arrow { position: absolute; top: 27px; height: 2px; background: var(--c) } .other .arrow { background: repeating-linear-gradient(90deg, var(--c) 0 6px, transparent 6px 10px) }
 .arrow::after { content: ''; position: absolute; top: -4px; border: 5px solid transparent }
@@ -183,6 +192,9 @@ dl dt { font-size: 13px; color: var(--dim) }
 .queue h2 { font-size: 18px } .queue header p { display: flex; gap: 5px; align-items: center }
 .wait { display: grid; grid-template-columns: repeat(3, 1fr); margin-bottom: 14px } .wait strong { font-size: 38px; font-weight: 500; letter-spacing: -.03em; line-height: 1.1; display: block } .wait span { font-size: 13px; color: var(--dim) }
 .queue dl { display: grid; grid-template-columns: repeat(4, 1fr); padding: 12px 0; border-block: 1px solid var(--line) }
+.queue header .status { flex: none }
+.queue summary { margin-top: 12px }
+.queue.late { background: var(--bad-field) } .queue.late dl { border-color: light-dark(#eebfbd, #5a3032) } .queue.late .wait div:nth-child(-n + 2) strong { color: var(--bad) } .queue.waits .wait div:first-child strong { color: var(--warn) }
 .agents { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 4px 16px; margin-top: 12px; font-size: 14px }
 .agents li { display: flex; align-items: center; gap: 7px } .agents small { margin-left: auto }
 .server { display: grid; gap: 14px } .server > header { margin: 0 } .server h2 { font-size: 18px }
@@ -201,21 +213,23 @@ fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; justify-it
 .login { grid-column: 1 / -1; place-self: center; width: min(380px, calc(100vw - 32px)); max-width: none; padding: 0 }
 .login form { background: var(--panel); border-radius: 10px; padding: 32px; display: grid; gap: 16px } .login .brand { padding: 0; margin-bottom: 8px } .login button { justify-content: center; height: 42px } .login input { height: 42px }
 
-@media (max-width: 1200px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)) } .kpis > div:nth-child(4) { border-left: 0 } .search, .search details > div { grid-template-columns: repeat(3, minmax(0, 1fr)) } }
+@media (max-width: 1200px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)) } .kpis > div:nth-child(4) { border-left: 0 } .search, .search details > div { grid-template-columns: repeat(4, minmax(0, 1fr)) } .search > .field:first-child { grid-column: span 2 } }
 @media (max-width: 960px) {
   #root { display: block }
   nav { position: static; height: auto; padding: 10px 16px 8px; gap: 8px; flex-flow: row wrap; align-items: center } nav .brand { padding: 0; flex: 1 }
   nav ul { order: 3; flex: 0 0 100%; display: flex; overflow-x: auto } nav li { flex: none } nav a { white-space: nowrap; gap: 8px; height: 40px } nav .who { margin: 0; display: flex; gap: 12px; align-items: center; padding: 0 }
   main { padding: 16px 16px 40px }
   .two, .two.wide-left, .three, .trace { grid-template-columns: minmax(0, 1fr) }
-  .raw { position: static; max-height: none }
+  .trace.long, .trace.stacked { grid-template-columns: minmax(0, 1fr) }
+  .raw, .stacked .raw { position: static; max-height: none; box-shadow: none }
+  .long .ladder, .stacked .ladder { overflow-x: auto } .long .ladder > div, .stacked .ladder > div { min-width: calc(64px + var(--cols) * 120px) }
 }
 @media (max-width: 640px) {
   button, .button, select, input:not([type='checkbox']) { min-height: 42px; font-size: 16px } .seg button { min-height: 38px }
   .panel { padding: 16px } .now { grid-template-columns: minmax(0, 1fr); gap: 12px } .big > strong { font-size: 64px } .big p { margin: 0 }
-  .kpis, .search, .search details > div { grid-template-columns: repeat(2, minmax(0, 1fr)) } .kpis > div { border-left: 0; border-top: 1px solid var(--line); padding: 12px 16px } .kpis > div:nth-child(-n + 2) { border-top: 0 }
+  .kpis, .search, .search details > div { grid-template-columns: repeat(2, minmax(0, 1fr)) } .search > .field:first-child { grid-column: 1 / -1 } .times .seg { width: 100% } .kpis > div { border-left: 0; border-top: 1px solid var(--line); padding: 12px 16px } .kpis > div:nth-child(-n + 2) { border-top: 0 }
   .top { flex-wrap: wrap } .callhead .wide { grid-column: 1 / -1 } .callhead dl, .server dl { grid-template-columns: repeat(2, minmax(0, 1fr)) } .queue dl { grid-template-columns: repeat(2, 1fr); gap: 10px }
-  .parties { font-size: 21px } .alarm { flex-wrap: wrap } .lbl { font-size: 12px } .lbl em:not(.rep) { display: none }
+  .parties { font-size: 21px } .attention button { flex-wrap: wrap } .attention button > span { flex: 1 1 calc(100% - 40px) } .attention em { margin-left: 26px } .lbl { font-size: 12px } .lbl em:not(.rep) { display: none }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important } }
 .note + .steps { margin-top: 14px }

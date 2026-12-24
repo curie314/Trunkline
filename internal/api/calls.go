@@ -31,18 +31,42 @@ func (s *Server) filter(r *http.Request, u *User) (string, []any, error) {
 		return "", nil, err
 	}
 	q := r.URL.Query()
-	if !u.Traces && (q.Get("number") != "" || q.Get("caller") != "" || q.Get("callee") != "") {
+	text, kind := searchText(q.Get("q"))
+	if !u.Traces && (text != "" && kind == aNumber || q.Get("number") != "" || q.Get("caller") != "" || q.Get("callee") != "") {
 		return "", nil, errTraces // a search would reveal the hidden digits
 	}
 	w, a := store.In("node_id", ids)+once(r), []any{}
 	and := func(c string, v ...any) { w += " AND " + c; a = append(a, v...) }
 	like := func(col string) string { return col + ` LIKE ? ESCAPE '\'` }
+	address := func(v string) {
+		if ip, err := netip.ParseAddr(strings.Trim(v, "[]")); err == nil { // 10.0.0.1 is not 10.0.0.11
+			host := strings.TrimSuffix(netip.AddrPortFrom(ip, 0).String(), "0")
+			and("("+like("src")+" OR "+like("dst")+" OR peer_ip=?)", likeEsc.Replace(host)+"%", likeEsc.Replace(host)+"%", ip.String())
+			return
+		}
+		and("("+like("src")+" OR "+like("dst")+" OR "+like("peer_ip")+")", contains(v), contains(v), contains(v))
+	}
 
-	// Without a start time, look at the last week. A Call-ID or an opened
-	// capture file is specific enough to search everything.
-	n, _ := strconv.ParseInt(q.Get("node"), 10, 64)
-	if node := s.Engine.Nodes()[n]; q.Get("from") == "" && q.Get("call_id") == "" && (node == nil || node.Kind != "import") {
+	switch {
+	case q.Get("last") != "":
+		n, err := strconv.ParseInt(q.Get("last"), 10, 32)
+		if err != nil || n <= 0 {
+			return "", nil, bad("The time range is not valid.")
+		}
+		and("start>=?", time.Now().UnixMilli()-n*60000)
+	case s.lastWeek(r):
 		and("start>=?", time.Now().Add(-7*24*time.Hour).UnixMilli())
+	}
+	switch {
+	case text == "":
+	case kind == anAddress:
+		address(text)
+	case kind == aNumber:
+		and("("+like("from_user")+" OR "+like("to_user")+" OR call_id=?)", contains(text), contains(text), text)
+	case u.Traces:
+		and("("+like("call_id")+" OR "+like("from_user")+" OR "+like("to_user")+")", contains(text), contains(text), contains(text))
+	default:
+		and(like("call_id"), contains(text))
 	}
 	for _, p := range []struct{ name, cond string }{{"from", "start>=?"}, {"to", "start<?"}} {
 		if v := q.Get(p.name); v != "" {
@@ -66,7 +90,7 @@ func (s *Server) filter(r *http.Request, u *User) (string, []any, error) {
 		and(like("call_id"), contains(v))
 	}
 	if v := strings.TrimSpace(q.Get("ip")); v != "" {
-		and("("+like("src")+" OR "+like("dst")+")", contains(v), contains(v))
+		address(v)
 	}
 	if v := q.Get("dir"); v == "in" || v == "out" {
 		and("direction=?", v)
@@ -103,6 +127,43 @@ func (s *Server) filter(r *http.Request, u *User) (string, []any, error) {
 	return w, a, nil
 }
 
+// lastWeek tells whether a search without a start time covers the last week
+// only. A Call-ID or an opened capture file is specific enough for everything.
+func (s *Server) lastWeek(r *http.Request) bool {
+	q := r.URL.Query()
+	n, _ := strconv.ParseInt(q.Get("node"), 10, 64)
+	node := s.Engine.Nodes()[n]
+	text, kind := searchText(q.Get("q"))
+	return q.Get("last") == "" && q.Get("from") == "" && q.Get("call_id") == "" && !(kind == aCallID && len(text) >= 16) && (node == nil || node.Kind != "import")
+}
+
+type textKind int
+
+const (
+	aCallID textKind = iota // or a name in place of a number
+	aNumber
+	anAddress
+)
+
+var (
+	numberLike  = regexp.MustCompile(`^\+?[0-9 ()/-]{1,24}$`)
+	addressLike = regexp.MustCompile(`^([0-9]{1,3}\.[0-9.]*|\.[0-9.]+)(:[0-9]*)?$`)
+	notDigit    = regexp.MustCompile(`[^0-9]`)
+)
+
+// searchText tells what someone typed into the one search box. Numbers lose
+// what people add to read them, so +1 (202) 555-0100 finds 12025550100.
+func searchText(v string) (string, textKind) {
+	v = strings.TrimSpace(v)
+	if _, err := netip.ParseAddr(strings.Trim(v, "[]")); err == nil || addressLike.MatchString(v) {
+		return v, anAddress
+	}
+	if d := notDigit.ReplaceAllString(v, ""); d != "" && numberLike.MatchString(v) {
+		return d, aNumber
+	}
+	return v, aCallID
+}
+
 const pageSize = 100
 
 func (s *Server) calls(w http.ResponseWriter, r *http.Request, u *User) error {
@@ -114,38 +175,44 @@ func (s *Server) calls(w http.ResponseWriter, r *http.Request, u *User) error {
 	if err := s.DB.QueryRow(`SELECT `+kpiCols+` FROM calls WHERE `+where, args...).Scan(k.dest()...); err != nil {
 		return err
 	}
-	page, pargs := where, args
-	if c := r.URL.Query().Get("after"); c != "" {
-		var st, id int64
-		if _, err := fmt.Sscanf(c, "%d-%d", &st, &id); err != nil {
-			return bad("The page marker is not valid.")
+	node, _ := strconv.ParseInt(r.URL.Query().Get("node"), 10, 64)
+	after, out, g := r.URL.Query().Get("after"), []callRow{}, s.grouper()
+	// Legs of one call share a row, so a page may take more than one round.
+	for {
+		page, pargs := where, args
+		if after != "" {
+			var st, id int64
+			if _, err := fmt.Sscanf(after, "%d-%d", &st, &id); err != nil {
+				return bad("The page marker is not valid.")
+			}
+			page += " AND (start,id)<(?,?)"
+			pargs = append(append([]any{}, args...), st, id)
 		}
-		page += " AND (start,id)<(?,?)"
-		pargs = append(append([]any{}, args...), st, id)
-	}
-	list, err := store.All(s.DB, engine.ScanCall, `SELECT `+engine.CallCols+` FROM calls WHERE `+page+
-		` ORDER BY start DESC, id DESC LIMIT `+strconv.Itoa(pageSize+1), pargs...)
-	if err != nil {
-		return err
-	}
-	next := ""
-	if len(list) > pageSize {
-		list = list[:pageSize]
-		l := list[pageSize-1]
-		next = fmt.Sprintf("%d-%d", l.Start, l.ID)
-	}
-	out, err := s.named(list)
-	if err != nil {
-		return err
-	}
-	if once(r) != "" {
-		if err := s.also(out); err != nil {
+		list, err := store.All(s.DB, engine.ScanCall, `SELECT `+engine.CallCols+` FROM calls WHERE `+page+
+			` ORDER BY start DESC, id DESC LIMIT `+strconv.Itoa(pageSize+1), pargs...)
+		if err != nil {
 			return err
+		}
+		after = ""
+		if len(list) > pageSize {
+			list = list[:pageSize]
+			l := list[pageSize-1]
+			after = fmt.Sprintf("%d-%d", l.Start, l.ID)
+		}
+		rows, err := s.rows(g, list, node, where, args)
+		if err != nil {
+			return err
+		}
+		if out = append(out, rows...); after == "" || len(out) >= pageSize/2 {
+			break
 		}
 	}
 	if !u.Traces {
 		for i := range out {
 			out[i].hide()
+			for j := range out[i].Legs {
+				out[i].Legs[j].hide()
+			}
 		}
 	}
 	if d := s.searched(r); d != "" {
@@ -153,15 +220,19 @@ func (s *Server) calls(w http.ResponseWriter, r *http.Request, u *User) error {
 			return err
 		}
 	}
-	return reply(w, map[string]any{"calls": out, "next": next, "summary": k})
+	return reply(w, map[string]any{"calls": out, "next": after, "summary": k, "week": s.lastWeek(r)})
 }
 
 // searched describes a search for particular people. Browsing by result or
 // time is not noted.
 func (s *Server) searched(r *http.Request) string {
 	var d []string
-	for _, k := range []string{"number", "caller", "callee", "ip", "call_id"} {
+	for _, k := range []string{"q", "number", "caller", "callee", "ip", "call_id"} {
 		if v := strings.TrimSpace(r.URL.Query().Get(k)); v != "" {
+			if k == "q" {
+				_, kind := searchText(v)
+				k = map[textKind]string{aNumber: "number", anAddress: "ip", aCallID: "call-id or name"}[kind]
+			}
 			d = append(d, strings.ReplaceAll(k, "_", "-")+" "+v)
 		}
 	}
@@ -272,8 +343,7 @@ func (s *Server) findCall(r *http.Request, u *User) (*engine.Call, error) {
 }
 
 // related finds the other legs of a call: by the header some platforms add,
-// or else by a matching number on the opposite side at the same moment. A PBX
-// often adds or removes a prefix, so the end of a long number is enough.
+// or else by a matching number on the opposite side at the same moment.
 func (s *Server) related(c *engine.Call) ([]engine.Call, bool, error) {
 	l, err := store.All(s.DB, engine.ScanCall, `SELECT `+engine.CallCols+` FROM calls WHERE id<>? AND id IN (
 		SELECT id FROM calls WHERE node_id=? AND related_id=?
@@ -283,21 +353,16 @@ func (s *Server) related(c *engine.Call) ([]engine.Call, bool, error) {
 	if err != nil || len(l) > 0 {
 		return l, true, err
 	}
-	opposite := map[string]string{"in": "out", "out": "in"}[c.Direction]
-	if opposite == "" || c.FromUser == "" && c.ToUser == "" {
-		return l, false, nil
-	}
-	before, after := int64(500), int64(60000) // the outbound leg follows the inbound one
-	limit := 5                                // a queue may ring several phones for one caller
+	g := s.grouper()
 	if c.Direction == "out" {
-		before, after, limit = after, before, 1
+		p, err := g.guessFirst(c)
+		if p != nil {
+			l = append(l, *p)
+		}
+		return l, false, err
 	}
-	// The times must overlap too: the first leg is still open when the second starts.
-	l, err = store.All(s.DB, engine.ScanCall, `SELECT `+engine.CallCols+` FROM calls WHERE node_id=? AND direction=? AND start BETWEEN ? AND ?
-		AND ((to_user<>'' AND to_user=?) OR (LENGTH(to_user)>=7 AND LENGTH(?)>=7 AND (substr(to_user,-LENGTH(?))=? OR substr(?,-LENGTH(to_user))=to_user)) OR (from_user NOT IN ('','anonymous') AND from_user=?)) AND (end=0 OR end>=?) AND (?=0 OR start<=?)
-		ORDER BY (to_user=? AND from_user=?) DESC, ABS(start-?) LIMIT ?`,
-		c.NodeID, opposite, c.Start-before, c.Start+after, c.ToUser, c.ToUser, c.ToUser, c.ToUser, c.ToUser, c.FromUser, c.Start, c.End, c.End, c.ToUser, c.FromUser, c.Start, limit)
-	return l, false, err
+	next, err := g.guessNext(c)
+	return append(l, next[:min(len(next), 5)]...), false, err // a queue may ring several phones for one caller
 }
 
 // messages returns them as they arrived. Asterisk rounds the time of messages

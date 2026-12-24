@@ -8,6 +8,10 @@ export interface Call {
   mos: number; jitter: number; loss: number; reports: number
   also?: number[] // other servers that recorded the same leg
 }
+/** One call in the search: its first leg, and all its legs when there are more. */
+export interface CallRow extends Call { legs?: (Call & { match: boolean })[]; certain: boolean }
+export interface Trouble { kind: 'peer' | 'server' | 'audio'; node_id: number; ip: string; name: string; dir: string; result: string; code: number; reason: string; count: number; total: number }
+export interface Problems { problems: Trouble[]; more: number; legs: number }
 export interface Point { ts: number; attempts: number; answered: number; asr: Rate; acd: Rate; in: number | null; out: number | null; other: number | null }
 export interface Peer extends Kpi { node_id: number; ip: string; name: string }
 export interface Failure { result: string; code: number; reason: string; count: number }

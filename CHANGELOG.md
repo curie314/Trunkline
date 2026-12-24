@@ -2,6 +2,16 @@
 
 ## Next version
 
+- Call search shows one row per call. Open it to see each leg; when the legs were matched by number and time
+  it says so. ASR and the other figures, and the CSV file, still count legs
+- Call search has one box for a number, an IP address or a Call-ID, and buttons for the last hour, today,
+  yesterday and 7 days
+- The overview starts with what went wrong in the last hour, such as a carrier that refuses calls, with a link
+  to those calls
+- Queues where callers wait too long or no agent is ready come first. The agent lists open with a click
+- The call trace gives long paths more room
+- A search for a whole address no longer finds longer ones that start the same, and finds the carrier of calls
+  through Kamailio
 - Kamailio in front of Asterisk: connect both, and a call is one trace through all servers. It says which server
   gave the error first and which one did not reply. See `docs/KAMAILIO.md`
 - A leg that Kamailio and Asterisk both recorded counts once in all figures, under its real carrier
