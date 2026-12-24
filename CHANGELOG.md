@@ -1,7 +1,14 @@
 # Changelog
 
-## Next version
+## 1.2.0
 
+- Kamailio in front of Asterisk: connect both, and a call is one trace through all servers. It says which server
+  gave the error first and which one did not reply. See `docs/KAMAILIO.md`
+- A leg that Kamailio and Asterisk both recorded counts once in all figures, under its real carrier
+- `check` looks at Kamailio's `siptrace` settings
+- A call over TCP no longer stays open when Asterisk leaves the BYE out of its copy
+- `--sniff no` turns reading from the network off again
+- The other leg of a call is also found when the PBX added or removed a prefix
 - Call search shows one row per call. Open it to see each leg; when the legs were matched by number and time
   it says so. ASR and the other figures, and the CSV file, still count legs
 - Call search has one box for a number, an IP address or a Call-ID, and buttons for the last hour, today,
@@ -12,13 +19,6 @@
 - The call trace gives long paths more room
 - A search for a whole address no longer finds longer ones that start the same, and finds the carrier of calls
   through Kamailio
-- Kamailio in front of Asterisk: connect both, and a call is one trace through all servers. It says which server
-  gave the error first and which one did not reply. See `docs/KAMAILIO.md`
-- A leg that Kamailio and Asterisk both recorded counts once in all figures, under its real carrier
-- `check` looks at Kamailio's `siptrace` settings
-- A call over TCP no longer stays open when Asterisk leaves the BYE out of its copy
-- `--sniff no` turns reading from the network off again
-- The other leg of a call is also found when the PBX added or removed a prefix
 
 ## 1.1.0
 

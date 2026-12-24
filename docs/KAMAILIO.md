@@ -52,7 +52,8 @@ List other ports with commas in between. `--sniff no` goes back to a).
 
 ## What you see
 
-- **Call search and Live calls** show each leg once, with every server it passed in the last column.
+- **Call search** shows a call as one row. Open it to see each leg, with every server it passed in the last column.
+- **Live calls** shows each leg once, also with its servers.
 - **Call trace** joins what Kamailio and Asterisk recorded. A message both of them saw appears once. If their
   clocks differ, Trunkline lines them up by the messages both have.
 - **An explanation** of which server or carrier gave the error first, which ones only passed it on, and which
@@ -77,7 +78,7 @@ So with only Kamailio connected, everything counts as inbound.
 ## Which legs belong together
 
 Asterisk starts a new Call-ID for the second leg. Trunkline matches the two by number and time and says so in
-the trace. The end of a long number is enough, so a prefix such as 9 does not matter. When Asterisk changes both
+Call search and in the trace. The end of a long number is enough, so a prefix such as 9 does not matter. When Asterisk changes both
 the caller and the called number, or many calls have the same ones, let Asterisk say it. In `extensions.conf`:
 
     [trunkline]

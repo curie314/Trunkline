@@ -9,7 +9,7 @@ https://github.com/user-attachments/assets/6ed4f803-a45f-4535-b19d-85ffcfb22916
 
 [![CI](https://github.com/curie314/Trunkline/actions/workflows/ci.yml/badge.svg)](https://github.com/curie314/Trunkline/actions/workflows/ci.yml)
 
-Self-hosted monitoring for Asterisk and FreePBX call centers (PJSIP). See live calls, ASR, ACD and voice quality, search
+Self-hosted monitoring for Asterisk and FreePBX call centers (PJSIP), also behind Kamailio. See live calls, ASR, ACD and voice quality, search
 every call, and open its SIP trace when something went wrong. One program and one database file on your own
 server. Nothing is sent anywhere else.
 
@@ -23,8 +23,8 @@ server. Nothing is sent anywhere else.
 The video and the pictures show generated sample data.
 
 - **Overview:** active calls, ASR, ACD, NER, post-dial delay, voice quality, per carrier and over time
-- **Live calls:** every call in progress, updated every two seconds
 - **What is wrong now:** the overview names the carrier or server behind failed calls, with a link to them
+- **Live calls:** every call in progress, updated every two seconds
 - **Call search:** one row per call, by number, address, result, SIP code, duration, time or Call-ID, with CSV export
 - **Call trace:** the SIP message flow of both legs, also through a Kamailio in front, a plain explanation of what went wrong, pcap download
 - **pcap files:** open a capture from tcpdump or Wireshark and look at it the same way
