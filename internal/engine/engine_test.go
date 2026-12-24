@@ -79,6 +79,17 @@ func TestAnsweredCall(t *testing.T) {
 	}
 }
 
+func TestHangupSeenOnlyByItsAnswer(t *testing.T) {
+	w := newWire()
+	w.req(0, "INVITE", 1, "")
+	w.res(4, "200 OK", 1)
+	w.send(10, pbx, carrier, "SIP/2.0 200 OK", 2, "BYE", "callee")
+	w.want(t, "ended", "completed", 200)
+	if w.call.EndedBy != "caller" || w.call.End-w.call.Answer != 6000 {
+		t.Fatalf("%+v", w.call)
+	}
+}
+
 func TestChallengeThenBusy(t *testing.T) {
 	w := newWire()
 	w.req(0, "INVITE", 1, "")

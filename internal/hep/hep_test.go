@@ -31,3 +31,14 @@ func FuzzDecode(f *testing.F) {
 	f.Add(b)
 	f.Fuzz(func(t *testing.T, b []byte) { Decode(b) })
 }
+
+func TestKamailioTLSCountsAsTCP(t *testing.T) {
+	a := netip.MustParseAddrPort("192.0.2.1:5061")
+	b, err := Encode(&Packet{Src: a, Dst: a, Proto: 22, Type: TypeSIP, Payload: []byte("x")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := Decode(b); err != nil || p.Proto != ProtoTCP {
+		t.Fatal(p, err)
+	}
+}

@@ -177,7 +177,8 @@ func (c *Correlator) SIP(node int64, m *sip.Msg, ts, wall time.Time, src, dst ne
 	switch {
 	case m.Request && m.Method == "CANCEL":
 		call.canceled = true
-	case m.Request && m.Method == "BYE":
+	case m.Method == "BYE" && (m.Request || m.Code >= 200 && m.Code < 300):
+		// Over TCP, Asterisk now and then leaves a BYE out of its copy. Its answer still ends the call.
 		if call.Answer == 0 {
 			// The 200 was never captured. The call existed, but not measurably.
 			c.end(call, ms, "failed")

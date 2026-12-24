@@ -204,7 +204,8 @@ func (c *Check) kamailio(args []string) bool {
 	case strings.Contains(out, "Disabled"):
 		c.fix("Tracing is off in the running Kamailio.", "sudo kamcmd siptrace.status on", "And set  trace_on  to 1 in "+file+", or it is off again after a restart.")
 	case strings.Contains(out, "not found") && uri != nil:
-		c.fix("The running Kamailio does not have the siptrace module yet.", "Check the file: sudo kamailio -c", "Then, at a quiet time: sudo systemctl restart kamailio")
+		c.fix("The running Kamailio does not have the siptrace module yet.", "Check the file: sudo kamailio -c", "Then, at a quiet time: sudo systemctl restart kamailio",
+			"If it was restarted already, the lines are probably between #!ifdef and #!endif. Move them below  loadmodule \"sl.so\"")
 	case err != nil && uri != nil:
 		c.note("kamcmd cannot ask the running Kamailio, so it is unknown whether it was restarted since the file changed.")
 	}

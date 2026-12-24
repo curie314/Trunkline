@@ -215,7 +215,7 @@ measured and will use a larger share of a core.
 - Tested on Asterisk 20.6 and 22.11 with PJSIP: over UDP on both, over TCP and TLS on 22.11. Other versions
   that have the `res_hep` modules should work but were not tried.
 - FreePBX was tested as version 17.0.21 on Asterisk 22.12, in a container. See [docs/FREEPBX.md](docs/FREEPBX.md).
-- Kamailio was tested as version 5.7.4 in front of two Asterisk 20.6 servers, over UDP. See [docs/KAMAILIO.md](docs/KAMAILIO.md).
+- Kamailio was tested as versions 5.7.4 and 6.0.5 in front of two Asterisk 20.6 servers, over UDP, TCP and TLS. See [docs/KAMAILIO.md](docs/KAMAILIO.md).
 - WebRTC phones (SIP over WebSocket) were not tested.
 
 ## Build from source

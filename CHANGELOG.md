@@ -6,6 +6,7 @@
   gave the error first and which one did not reply. See `docs/KAMAILIO.md`
 - A leg that Kamailio and Asterisk both recorded counts once in all figures, under its real carrier
 - `check` looks at Kamailio's `siptrace` settings
+- A call over TCP no longer stays open when Asterisk leaves the BYE out of its copy
 - `--sniff no` turns reading from the network off again
 - The other leg of a call is also found when the PBX added or removed a prefix
 

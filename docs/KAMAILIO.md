@@ -12,7 +12,8 @@ register on Kamailio or on Asterisk.
 2. Copy the Trunkline folder to the Kamailio machine and run the command it shows.
 3. Choose how the agent gets the SIP messages:
 
-**a) Kamailio hands them over.** Add this to `/etc/kamailio/kamailio.cfg`, below the other `loadmodule` lines:
+**a) Kamailio hands them over.** Add this to `/etc/kamailio/kamailio.cfg`, directly below the line
+`loadmodule "sl.so"`. Between `#!ifdef` and `#!endif` it may have no effect:
 
     loadmodule "siptrace.so"
     modparam("siptrace", "trace_on", 1)
@@ -27,6 +28,12 @@ Then check the file and restart Kamailio at a quiet time:
 
     sudo kamailio -c
     sudo systemctl restart kamailio
+
+Kamailio needs a UDP address to send from. If yours listens only on TCP or TLS, its log says "no corresponding
+listening socket" and nothing arrives. Then also add this line near the other `listen` lines. It is not
+reachable from other machines:
+
+    listen=udp:127.0.0.1:5062
 
 **b) The agent reads them from the network.** Nothing changes in Kamailio and it is not restarted:
 
@@ -85,10 +92,14 @@ The header also goes to the carrier unless Kamailio takes it out with `remove_hf
 
 ## Tested
 
-Kamailio 5.7.4 in front of two Asterisk 20.6 servers, over UDP, with both ways a) and b): incoming calls, outgoing
-calls, calls between phones registered on Kamailio, busy, no answer, wrong number, a call refused by Kamailio, a
-carrier that fails, and an Asterisk server that is down while Kamailio moves on to the next one.
+Kamailio 5.7.4 and 6.0.5 in front of two Asterisk 20.6 servers: incoming calls, outgoing calls, calls between
+phones registered on Kamailio, busy, no answer, wrong number, a call refused by Kamailio, a carrier that fails, and
+an Asterisk server that is down while Kamailio moves on to the next one.
 
-Not tried: TCP, TLS and WebSocket, other Kamailio versions, Kamailio and Asterisk on the same machine, several
-Kamailio servers in a row, RTPengine, and OpenSIPS. The `siptrace` settings above are in Kamailio's own
-documentation since version 5.0.
+| | UDP | TCP | TLS |
+|---|---|---|---|
+| a) `siptrace` | 5.7.4, 6.0.5 | 5.7.4 | 5.7.4, 6.0.5 |
+| b) `--sniff` | 5.7.4 | 6.0.5 | not possible |
+
+Not tried: WebSocket, Kamailio and Asterisk on the same machine, several Kamailio servers in a row, RTPengine, and
+OpenSIPS. The `siptrace` settings above are in Kamailio's own documentation since version 5.0.

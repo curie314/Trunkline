@@ -18,6 +18,7 @@ const (
 
 	ProtoTCP = 6
 	ProtoUDP = 17
+	protoTLS = 22 // how Kamailio marks SIP over TLS
 )
 
 type Packet struct {
@@ -69,6 +70,9 @@ func Decode(b []byte) (*Packet, error) {
 		switch typ {
 		case 2:
 			p.Proto = d[0]
+			if p.Proto == protoTLS {
+				p.Proto = ProtoTCP // what is inside has been decrypted
+			}
 		case 3, 5:
 			sip, _ = netip.AddrFromSlice(d[:need])
 		case 4, 6:
