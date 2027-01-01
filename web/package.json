@@ -8,7 +8,7 @@
     "build:demo": "tsc --noEmit && vite build --mode demo --outDir dist-demo"
   },
   "dependencies": {
-    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist": "^6.0.1",
     "@fontsource-variable/geist-mono": "^5.3.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
